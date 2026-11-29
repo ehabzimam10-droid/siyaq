@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
-  "build_number": 1,
+  "version": "1.0.1",
+  "build_number": 2,
   "apk_url": "https://github.com/ehabzimam10-droid/siyaq/releases/latest/download/Meeqaf-release.apk",
-  "release_notes": "✨ الإصدار الرسمي الأول 1.0.0 لتطبيق ميقاف (Meeqaf):\n- تنظيم وجدولة المهام الذكية.\n- حساب مواقيت الصلاة الدقيقة وتنبيهاتها.\n- واجهة زجاجية فاخرة (Solarium Liquid Glass).\n- دعم نظام التحديثات المباشرة التلقائية دون الحاجة لمتجر التطبيقات.",
+  "release_notes": "🚀 تحسين جذري لحركة الزر العائم (+):\n- أصبحت حركة سحب الزر فورية 1:1 بنفس سرعة إصبعك تماماً بدون أي بطء.\n- تحسين سلاسة الأداء وإزالة إعادة بناء الشاشة أثناء السحب.",
   "force_update": false
 }
