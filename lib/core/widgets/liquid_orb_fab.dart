@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 
@@ -10,6 +11,7 @@ class LiquidDraggableFab extends StatefulWidget {
   final GestureDragStartCallback? onPanStart;
   final GestureDragUpdateCallback? onPanUpdate;
   final GestureDragEndCallback? onPanEnd;
+  final VoidCallback? onPanCancel;
   final VoidCallback? onTap;
 
   const LiquidDraggableFab({
@@ -20,6 +22,7 @@ class LiquidDraggableFab extends StatefulWidget {
     this.onPanStart,
     this.onPanUpdate,
     this.onPanEnd,
+    this.onPanCancel,
     this.onTap,
   });
 
@@ -52,90 +55,94 @@ class _LiquidDraggableFabState extends State<LiquidDraggableFab>
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
+      dragStartBehavior: DragStartBehavior.down,
       onPanStart: widget.onPanStart,
       onPanUpdate: widget.onPanUpdate,
       onPanEnd: widget.onPanEnd,
+      onPanCancel: widget.onPanCancel,
       onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: widget.isDragging ? 1.15 : 1.0,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOutBack,
-        child: AnimatedBuilder(
-          animation: _orbController,
-          builder: (context, child) {
-            final progress = _orbController.value;
+      child: RepaintBoundary(
+        child: AnimatedScale(
+          scale: widget.isDragging ? 1.15 : 1.0,
+          duration: const Duration(milliseconds: 150),
+          curve: Curves.easeOutBack,
+          child: AnimatedBuilder(
+            animation: _orbController,
+            builder: (context, child) {
+              final progress = _orbController.value;
 
-            return Container(
-              width: widget.fabSize,
-              height: widget.fabSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  // هالة زجاجية خفيفة وشفافة تمنع حجب المحتوى
-                  BoxShadow(
-                    color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
-                        .withOpacity(widget.isDragging ? 0.30 : 0.18),
-                    blurRadius: widget.isDragging ? 20 : 12,
-                    spreadRadius: widget.isDragging ? 2 : 0,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: ClipOval(
-                child: BackdropFilter(
-                  // تغبيش زجاجي مثلج ناعم يظهر ما خلفه بانسيابية
-                  filter: ImageFilter.blur(sigmaX: 8.0, sigmaY: 8.0),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      // شفافية عالية تتيح قراءة أي نص خلف الزر
-                      color: isDark
-                          ? Colors.white.withOpacity(0.08)
-                          : Colors.white.withOpacity(0.35),
-                      border: Border.all(
-                        color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
-                            .withOpacity(0.65),
-                        width: 1.5,
-                      ),
+              return Container(
+                width: widget.fabSize,
+                height: widget.fabSize,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    // هالة زجاجية خفيفة وشفافة تمنع حجب المحتوى
+                    BoxShadow(
+                      color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
+                          .withOpacity(widget.isDragging ? 0.30 : 0.18),
+                      blurRadius: widget.isDragging ? 20 : 12,
+                      spreadRadius: widget.isDragging ? 2 : 0,
+                      offset: const Offset(0, 2),
                     ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        // 1. تموجات ماء زجاجية شفافة جداً
-                        CustomPaint(
-                          size: Size(widget.fabSize, widget.fabSize),
-                          painter: _RealisticLiquidWaterPainter(
-                            progress: progress,
-                            isDark: isDark,
-                          ),
+                  ],
+                ),
+                child: ClipOval(
+                  child: BackdropFilter(
+                    // تغبيش زجاجي مثلج ناعم يظهر ما خلفه بانسيابية
+                    filter: ImageFilter.blur(sigmaX: 8.0, sigmaY: 8.0),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        // شفافية عالية تتيح قراءة أي نص خلف الزر
+                        color: isDark
+                            ? Colors.white.withOpacity(0.08)
+                            : Colors.white.withOpacity(0.35),
+                        border: Border.all(
+                          color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
+                              .withOpacity(0.65),
+                          width: 1.5,
                         ),
-                        // 2. فقاعات دقيقة هادئة
-                        CustomPaint(
-                          size: Size(widget.fabSize, widget.fabSize),
-                          painter: _LiquidMicroBubblesPainter(
-                            progress: progress,
-                          ),
-                        ),
-                        // 3. أيقونة الإضافة (+) واضحة ورشيقة
-                        Icon(
-                          Icons.add_rounded,
-                          color: isDark ? Colors.white : const Color(0xFF78350F),
-                          size: 30,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black.withOpacity(0.35),
-                              blurRadius: 4,
-                              offset: const Offset(0, 1),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // 1. تموجات ماء زجاجية شفافة جداً
+                          CustomPaint(
+                            size: Size(widget.fabSize, widget.fabSize),
+                            painter: _RealisticLiquidWaterPainter(
+                              progress: progress,
+                              isDark: isDark,
                             ),
-                          ],
-                        ),
-                      ],
+                          ),
+                          // 2. فقاعات دقيقة هادئة
+                          CustomPaint(
+                            size: Size(widget.fabSize, widget.fabSize),
+                            painter: _LiquidMicroBubblesPainter(
+                              progress: progress,
+                            ),
+                          ),
+                          // 3. أيقونة الإضافة (+) واضحة ورشيقة
+                          Icon(
+                            Icons.add_rounded,
+                            color: isDark ? Colors.white : const Color(0xFF78350F),
+                            size: 30,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black.withOpacity(0.35),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

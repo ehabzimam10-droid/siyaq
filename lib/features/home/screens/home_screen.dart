@@ -26,8 +26,10 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   late int _currentIndex;
-  Offset? _fabPosition;
-  bool _isFabDragging = false;
+  final ValueNotifier<Offset?> _fabPositionNotifier = ValueNotifier<Offset?>(null);
+  final ValueNotifier<bool> _isFabDraggingNotifier = ValueNotifier<bool>(false);
+  Offset? _dragStartPointerGlobal;
+  Offset? _dragStartFabPos;
   double _fabDragDistance = 0;
 
   @override
@@ -107,6 +109,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _fabPositionNotifier.dispose();
+    _isFabDraggingNotifier.dispose();
     for (var controller in _scrollControllers) {
       controller.dispose();
     }
@@ -188,9 +192,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
               // الموضع المبدئي: أسفل يمين الشاشة (فوق الشريط السفلي)
               final defaultPos = Offset(maxX - 8.0, maxY - 8.0);
-              final curX = (_fabPosition?.dx ?? defaultPos.dx).clamp(minX, maxX);
-              final curY = (_fabPosition?.dy ?? defaultPos.dy).clamp(minY, maxY);
-              final clampedPos = Offset(curX, curY);
 
               return Stack(
                 children: [
@@ -204,44 +205,76 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       scrollController: _scrollControllers[_currentIndex],
                     ),
                   ),
-                  // الزر العائم السائل: كعنصر Positioned مباشر داخل الـ Stack لضمان الاستجابة التامة لكافة الاتجاهات
+                  // الزر العائم السائل: تتبع فوري 1:1 عبر ValueNotifier بدون إعادة بناء الشاشة
                   if (_currentIndex == 0 || _currentIndex == 1)
-                    Positioned(
-                      left: clampedPos.dx,
-                      top: clampedPos.dy,
-                      child: LiquidDraggableFab(
-                        key: const PageStorageKey('liquid_fab'),
-                        initialDate: selectedDate,
-                        fabSize: fabSize,
-                        isDragging: _isFabDragging,
-                        onPanStart: (_) {
-                          _fabDragDistance = 0;
-                          setState(() {
-                            _isFabDragging = true;
-                            _fabPosition = clampedPos;
-                          });
-                        },
-                        onPanUpdate: (details) {
-                          _fabDragDistance += details.delta.distance;
-                          final nextX = (clampedPos.dx + details.delta.dx).clamp(minX, maxX);
-                          final nextY = (clampedPos.dy + details.delta.dy).clamp(minY, maxY);
-                          setState(() {
-                            _fabPosition = Offset(nextX, nextY);
-                          });
-                        },
-                        onPanEnd: (_) {
-                          final wasDragging = _isFabDragging;
-                          setState(() {
-                            _isFabDragging = false;
-                          });
-                          if (wasDragging && _fabDragDistance < 8) {
-                            _openTaskSheet(context, selectedDate);
-                          }
-                        },
-                        onTap: () {
-                          _openTaskSheet(context, selectedDate);
-                        },
-                      ),
+                    ValueListenableBuilder<Offset?>(
+                      valueListenable: _fabPositionNotifier,
+                      builder: (context, rawPos, _) {
+                        final curX = (rawPos?.dx ?? defaultPos.dx).clamp(minX, maxX);
+                        final curY = (rawPos?.dy ?? defaultPos.dy).clamp(minY, maxY);
+                        final currentPos = Offset(curX, curY);
+
+                        return Positioned(
+                          left: currentPos.dx,
+                          top: currentPos.dy,
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _isFabDraggingNotifier,
+                            builder: (context, isDragging, _) {
+                              return LiquidDraggableFab(
+                                key: const PageStorageKey('liquid_fab'),
+                                initialDate: selectedDate,
+                                fabSize: fabSize,
+                                isDragging: isDragging,
+                                onPanStart: (details) {
+                                  _fabDragDistance = 0;
+                                  final raw = _fabPositionNotifier.value ?? defaultPos;
+                                  final startPos = Offset(
+                                    raw.dx.clamp(minX, maxX),
+                                    raw.dy.clamp(minY, maxY),
+                                  );
+                                  _dragStartPointerGlobal = details.globalPosition;
+                                  _dragStartFabPos = startPos;
+                                  _fabPositionNotifier.value = startPos;
+                                  _isFabDraggingNotifier.value = true;
+                                },
+                                onPanUpdate: (details) {
+                                  _fabDragDistance += details.delta.distance;
+                                  final startGlobal = _dragStartPointerGlobal;
+                                  final startFab = _dragStartFabPos;
+                                  final Offset targetPos;
+                                  if (startGlobal != null && startFab != null) {
+                                    final totalDelta = details.globalPosition - startGlobal;
+                                    targetPos = startFab + totalDelta;
+                                  } else {
+                                    final livePos = _fabPositionNotifier.value ?? defaultPos;
+                                    targetPos = livePos + details.delta;
+                                  }
+                                  final nextX = targetPos.dx.clamp(minX, maxX);
+                                  final nextY = targetPos.dy.clamp(minY, maxY);
+                                  _fabPositionNotifier.value = Offset(nextX, nextY);
+                                },
+                                onPanEnd: (_) {
+                                  final wasDragging = _isFabDraggingNotifier.value;
+                                  _isFabDraggingNotifier.value = false;
+                                  _dragStartPointerGlobal = null;
+                                  _dragStartFabPos = null;
+                                  if (wasDragging && _fabDragDistance < 8) {
+                                    _openTaskSheet(context, selectedDate);
+                                  }
+                                },
+                                onPanCancel: () {
+                                  _isFabDraggingNotifier.value = false;
+                                  _dragStartPointerGlobal = null;
+                                  _dragStartFabPos = null;
+                                },
+                                onTap: () {
+                                  _openTaskSheet(context, selectedDate);
+                                },
+                              );
+                            },
+                          ),
+                        );
+                      },
                     ),
                 ],
               );
