@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:ota_update/ota_update.dart';
@@ -9,12 +10,35 @@ import '../theme/colors.dart';
 import '../widgets/solarium_glass_container.dart';
 import '../widgets/siyaq_toast.dart';
 
+class ReleaseChangelogEntry {
+  final String version;
+  final int buildNumber;
+  final String notes;
+
+  const ReleaseChangelogEntry({
+    required this.version,
+    required this.buildNumber,
+    required this.notes,
+  });
+
+  factory ReleaseChangelogEntry.fromJson(Map<String, dynamic> json) {
+    return ReleaseChangelogEntry(
+      version: (json['version'] ?? '').toString(),
+      buildNumber: json['build_number'] is int
+          ? json['build_number'] as int
+          : int.tryParse('${json['build_number']}') ?? 0,
+      notes: (json['notes'] ?? '').toString(),
+    );
+  }
+}
+
 class AppUpdateInfo {
   final String version;
   final int buildNumber;
   final String apkUrl;
   final String releaseNotes;
   final bool forceUpdate;
+  final List<ReleaseChangelogEntry> changelog;
 
   AppUpdateInfo({
     required this.version,
@@ -22,16 +46,35 @@ class AppUpdateInfo {
     required this.apkUrl,
     required this.releaseNotes,
     required this.forceUpdate,
+    this.changelog = const [],
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    final rawChangelog = json['changelog'];
+    final parsedChangelog = rawChangelog is List
+        ? rawChangelog
+            .whereType<Map>()
+            .map((item) => ReleaseChangelogEntry.fromJson(Map<String, dynamic>.from(item)))
+            .toList()
+        : const <ReleaseChangelogEntry>[];
+
     return AppUpdateInfo(
       version: json['version'] ?? '1.0.0',
       buildNumber: json['build_number'] ?? 1,
       apkUrl: json['apk_url'] ?? '',
       releaseNotes: json['release_notes'] ?? 'تحديثات وإصلاحات جديدة لتطبيق ميقاف.',
       forceUpdate: json['force_update'] ?? false,
+      changelog: parsedChangelog,
     );
+  }
+
+  /// إرجاع التحديثات الفائتة مرتبة من الأحدث للأقدم مقارنةً برقم البناء الحالي
+  List<ReleaseChangelogEntry> missedReleases(int currentBuild) {
+    final missed = changelog
+        .where((entry) => entry.buildNumber > currentBuild && entry.notes.trim().isNotEmpty)
+        .toList();
+    missed.sort((a, b) => b.buildNumber.compareTo(a.buildNumber));
+    return missed;
   }
 }
 
@@ -40,8 +83,16 @@ class AppUpdateService {
       'https://raw.githubusercontent.com/ehabzimam10-droid/siyaq/main/version.json';
   static const String _fallbackConfigUrl =
       'https://meeqaf.vercel.app/version.json';
+  static const MethodChannel _cleanupChannel =
+      MethodChannel('com.siyaq.siyaq/ota_cleanup');
 
   static bool _hasCheckedThisSession = false;
+
+  static Future<void> _cleanupLeftoverApk() async {
+    try {
+      await _cleanupChannel.invokeMethod<int>('cleanupOldApks');
+    } catch (_) {}
+  }
 
   /// فحص توفر تحديث جديد لتطبيق ميقاف
   static Future<void> checkForUpdate(
@@ -64,6 +115,11 @@ class AppUpdateService {
       return;
     }
     _hasCheckedThisSession = true;
+
+    if (!isManualCheck) {
+      // تنظيف أي ملف APK متبقٍ من تحديث سابق عند الإقلاع لتوفير مساحة الهاتف
+      await _cleanupLeftoverApk();
+    }
 
     try {
       final updateInfo = await _fetchRemoteVersion();
@@ -89,6 +145,7 @@ class AppUpdateService {
             barrierDismissible: !updateInfo.forceUpdate,
             builder: (ctx) => _AppUpdateDialog(
               currentVersion: packageInfo.version,
+              currentBuild: currentBuild,
               updateInfo: updateInfo,
             ),
           );
@@ -143,10 +200,12 @@ class AppUpdateService {
 
 class _AppUpdateDialog extends StatefulWidget {
   final String currentVersion;
+  final int currentBuild;
   final AppUpdateInfo updateInfo;
 
   const _AppUpdateDialog({
     required this.currentVersion,
+    required this.currentBuild,
     required this.updateInfo,
   });
 
@@ -241,6 +300,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final missed = widget.updateInfo.missedReleases(widget.currentBuild);
 
     return PopScope(
       canPop: !widget.updateInfo.forceUpdate && !_isDownloading,
@@ -309,7 +369,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
               ),
               const SizedBox(height: 16),
 
-              // 4. ملاحظات التحديث
+              // 4. ملاحظات التحديث (تدعم عرض التحديثات المتراكمة الفائتة)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -324,20 +384,80 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'ما الجديد في هذا الإصدار:',
+                      missed.length > 1
+                          ? 'ما الجديد عبر ${missed.length} تحديثات فائتة:'
+                          : 'ما الجديد في هذا الإصدار:',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
                         color: isDark ? Colors.white70 : const Color(0xFF334155),
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.updateInfo.releaseNotes,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.45,
-                        color: isDark ? Colors.white : const Color(0xFF1E293B),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: SingleChildScrollView(
+                        child: missed.length > 1
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  for (int i = 0; i < missed.length; i++) ...[
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: (isDark
+                                                ? SiyaqColors.accentGold
+                                                : const Color(0xFFB45309))
+                                            .withOpacity(0.14),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        'v${missed[i].version}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark
+                                              ? SiyaqColors.accentGold
+                                              : const Color(0xFFB45309),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      missed[i].notes,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.45,
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                    if (i < missed.length - 1)
+                                      Divider(
+                                        height: 16,
+                                        color: isDark
+                                            ? Colors.white12
+                                            : Colors.black12,
+                                      ),
+                                  ],
+                                ],
+                              )
+                            : Text(
+                                missed.length == 1
+                                    ? missed.first.notes
+                                    : widget.updateInfo.releaseNotes,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.45,
+                                  color: isDark
+                                      ? Colors.white
+                                      : const Color(0xFF1E293B),
+                                ),
+                              ),
                       ),
                     ),
                   ],

@@ -205,8 +205,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       scrollController: _scrollControllers[_currentIndex],
                     ),
                   ),
-                  // الزر العائم السائل: تتبع فوري 1:1 عبر ValueNotifier بدون إعادة بناء الشاشة
-                  if (_currentIndex == 0 || _currentIndex == 1)
+                  // الزر العائم السائل: يظهر فقط في صفحة التقويم مع تتبع فوري 1:1 بدون إعادة بناء الشاشة
+                  if (_currentIndex == 1)
                     ValueListenableBuilder<Offset?>(
                       valueListenable: _fabPositionNotifier,
                       builder: (context, rawPos, _) {

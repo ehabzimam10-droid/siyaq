@@ -312,7 +312,7 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'الإصدار 1.0.1 • النسخة الفخمة',
+                          'الإصدار 1.0.2 • النسخة الفخمة',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
