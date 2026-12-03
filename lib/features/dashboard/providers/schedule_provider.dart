@@ -645,6 +645,29 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     state = state.copyWith(allTasks: updatedTasks);
     await _saveTasks();
   }
+
+  /// Replaces local schedule tasks & templates with cloud-synced copies.
+  Future<void> replaceFromSync(
+    List<TaskItem> tasks,
+    List<ScheduleTemplate> templates,
+  ) async {
+    state = ScheduleState(
+      allTasks: List<TaskItem>.from(tasks),
+      templates: List<ScheduleTemplate>.from(templates),
+      isLoading: false,
+    );
+    await _saveTasks();
+    await _saveTemplates();
+  }
+
+  /// Clears user schedule cache on sign-out so multiple accounts on the same
+  /// device never mix data.
+  Future<void> clearLocalForSignOut() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tasksPrefsKey);
+    await prefs.remove(_templatesPrefsKey);
+    state = ScheduleState(allTasks: [], templates: [], isLoading: false);
+  }
 }
 
 // الموفر العام لمدير الجدولة

@@ -9,6 +9,7 @@ class AIService {
     required PrayerTimes prayers,
     required List<TaskItem> currentTasks,
     required Map<String, PrayerConfig> prayerConfigs,
+    bool isArabic = true,
   }) {
     final taskListStr = currentTasks.map((t) {
       final start = '${t.startTime.hour.toString().padLeft(2, '0')}:${t.startTime.minute.toString().padLeft(2, '0')}';
@@ -41,7 +42,7 @@ $configListStr
 $taskListStr
 
 إرشادات هامة جداً:
-1. يجب أن ترد باللغة العربية بأسلوب راقٍ وودود وموجز.
+1. ${isArabic ? 'يجب أن ترد باللغة العربية بأسلوب راقٍ وودود وموجز.' : 'Reply in clear, friendly, concise English (matching the app UI language).'}
 2. إذا طلب المستخدم إضافة مهمة جديدة أو تعديل جدول أعماله، قم بصياغة جدول مقترح له يراعي أوقات الصلاة والنوم وفترات الفراغ.
 3. لتتمكن من تعديل جدول المستخدم تلقائياً، يمكنك إدراج أمر برمجياً بتنسيق JSON في نهاية ردك ليقوم التطبيق بتنفيذه تلقائياً. يجب وضع كود الـ JSON داخل وسم ```json ... ``` وتأكد من أن يكون صالحاً (Valid JSON).
 
@@ -81,15 +82,19 @@ $taskListStr
     required PrayerTimes prayers,
     required List<TaskItem> currentTasks,
     required Map<String, PrayerConfig> prayerConfigs,
+    bool isArabic = true,
   }) async {
     if (apiKey.isEmpty && providerId != 'custom') {
-      return 'تنبيه: يرجى إدخال مفتاح الـ API الخاص بـ $providerId في صفحة الإعدادات أولاً لتتمكن من استخدام المساعد الذكي.';
+      return isArabic
+          ? 'تنبيه: يرجى إدخال مفتاح الـ API الخاص بـ $providerId في صفحة الإعدادات أولاً لتتمكن من استخدام المساعد الذكي.'
+          : 'Heads up: Please add your $providerId API key in Settings first to use Meeqaf AI.';
     }
 
     final systemPrompt = buildSystemPrompt(
       prayers: prayers,
       currentTasks: currentTasks,
       prayerConfigs: prayerConfigs,
+      isArabic: isArabic,
     );
 
     try {

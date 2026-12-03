@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/clone_conflict_dialog.dart';
 import '../../../core/models/task_item.dart';
@@ -29,6 +31,27 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
     {'name': 'السبت', 'value': 6},
     {'name': 'الأحد', 'value': 7},
   ];
+
+  String _weekdayLabel(BuildContext context, int weekday) {
+    final l10n = context.l10n;
+    switch (weekday) {
+      case 1:
+        return l10n.dayMonday;
+      case 2:
+        return l10n.dayTuesday;
+      case 3:
+        return l10n.dayWednesday;
+      case 4:
+        return l10n.dayThursday;
+      case 5:
+        return l10n.dayFriday;
+      case 6:
+        return l10n.daySaturday;
+      case 7:
+      default:
+        return l10n.daySunday;
+    }
+  }
 
   Future<void> _selectTargetDate() async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -214,7 +237,7 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                   Icon(Icons.auto_awesome_rounded, color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309), size: 24),
                   const SizedBox(width: 8),
                   Text(
-                    'قوالب الأيام المميزة',
+                    context.l10n.templatesTitle,
                     style: TextStyle(
                       fontSize: 20, 
                       fontWeight: FontWeight.bold,
@@ -236,19 +259,21 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                       children: [
                         Icon(Icons.style_rounded, color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309), size: 22),
                         const SizedBox(width: 8),
-                        Text(
-                          'تطبيق قالب روتين على يوم مميز',
-                          style: TextStyle(
-                            fontSize: 16, 
-                            fontWeight: FontWeight.bold,
-                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        Expanded(
+                          child: Text(
+                            context.l10n.templatesApplyCardTitle,
+                            style: TextStyle(
+                              fontSize: 16, 
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white : const Color(0xFF0F172A),
+                            ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'يمكنك اختيار تاريخ يوم مميز مستقبلي (مثل يوم إجازة، سفر، أو مناسبة) ونسخ روتين أحد أيام الأسبوع إليه للتعديل عليه مباشرة دون الحاجة للبدء من الصفر.',
+                      context.l10n.templatesApplyCardDesc,
                       style: TextStyle(
                         fontSize: 13,
                         height: 1.5,
@@ -259,7 +284,7 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                     
                     // اختيار يوم الأسبوع الأساسي كقالب
                     Text(
-                      'اختر يوم الأسبوع (المصدر/القالب):', 
+                      context.l10n.templatesSelectSourceDay,
                       style: TextStyle(
                         fontWeight: FontWeight.bold, 
                         fontSize: 13,
@@ -267,21 +292,14 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                       ),
                     ),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<int>(
+                    SolariumGlassDropdown<int>(
                       value: _selectedWeekday,
-                      dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A), fontSize: 14),
-                      decoration: InputDecoration(
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                      ),
-                      items: _weekdays.map((w) {
-                        return DropdownMenuItem<int>(
-                          value: w['value'],
-                          child: Text(w['name']),
-                        );
-                      }).toList(),
+                      items: _weekdays
+                          .map((w) => SolariumDropdownItem<int>(
+                                value: w['value'] as int,
+                                label: _weekdayLabel(context, w['value'] as int),
+                              ))
+                          .toList(),
                       onChanged: (val) {
                         if (val != null) {
                           setState(() {
@@ -294,7 +312,7 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
 
                     // اختيار التاريخ المستهدف
                     Text(
-                      'اختر التاريخ المستهدف (اليوم المميز):', 
+                      context.l10n.templatesSelectTargetDate,
                       style: TextStyle(
                         fontWeight: FontWeight.bold, 
                         fontSize: 13,
@@ -306,7 +324,9 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                       onPressed: _selectTargetDate,
                       icon: Icon(Icons.calendar_today_rounded, size: 18, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)),
                       label: Text(
-                        'التاريخ المختار: ${DateFormat('yyyy/MM/dd', 'ar').format(_selectedDate)}',
+                        context.l10n.templatesSelectedDate(
+                          DateFormat('yyyy/MM/dd', context.isArabic ? 'ar' : 'en').format(_selectedDate),
+                        ),
                         style: TextStyle(
                           color: isDark ? Colors.white : const Color(0xFF0F172A),
                           fontWeight: FontWeight.bold,
@@ -324,7 +344,7 @@ class _TemplatesManagerScreenState extends ConsumerState<TemplatesManagerScreen>
                     ElevatedButton.icon(
                       onPressed: _applyTemplate,
                       icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('تطبيق كقالب لليوم المميز'),
+                      label: Text(context.l10n.templatesApplyBtn),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
                         foregroundColor: Colors.white,

@@ -26,7 +26,13 @@ class _FluidBackgroundState extends State<FluidBackground>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 16),
-    )..repeat(reverse: true);
+    );
+    final isTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTest) {
+      _controller.repeat(reverse: true);
+    } else {
+      _controller.value = 0.25;
+    }
   }
 
   @override
@@ -131,7 +137,7 @@ class _ShaderLightLeakPainter extends CustomPainter {
                 SiyaqColors.lightMeshCashmere.withOpacity(0.30),
                 Colors.transparent,
               ],
-        stops: const [0.0, 0.35, 0.70, 1.0],
+        stops: isDark ? const [0.0, 0.35, 0.70, 1.0] : const [0.0, 0.50, 1.0],
       ).createShader(Rect.fromCircle(center: amberLeakCenter, radius: width * 0.70));
 
     canvas.drawCircle(amberLeakCenter, width * 0.70, amberLeakPaint);

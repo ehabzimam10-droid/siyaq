@@ -15,6 +15,8 @@ class SiyaqSettings {
   final String themeMode; // 'system', 'light', 'dark'
   final String calculationMethod; // Makkah, MWL, Egyptian, ISNA, Karachi, UAE, Kuwait, Qatar, Singapore, AlAdhanDirect
   final bool confirmDeleteTasks; // إظهار تنبيه تأكيد الحذف
+  final String languageCode; // 'ar' | 'en'
+  final bool autoShowWhatsNew;
 
   SiyaqSettings({
     required this.geminiApiKey,
@@ -28,6 +30,8 @@ class SiyaqSettings {
     this.themeMode = 'system',
     this.calculationMethod = 'Makkah',
     this.confirmDeleteTasks = true,
+    this.languageCode = 'ar',
+    this.autoShowWhatsNew = true,
   });
 
   String get activeApiKey {
@@ -84,6 +88,8 @@ class SiyaqSettings {
     String? themeMode,
     String? calculationMethod,
     bool? confirmDeleteTasks,
+    String? languageCode,
+    bool? autoShowWhatsNew,
   }) {
     return SiyaqSettings(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
@@ -97,7 +103,23 @@ class SiyaqSettings {
       themeMode: themeMode ?? this.themeMode,
       calculationMethod: calculationMethod ?? this.calculationMethod,
       confirmDeleteTasks: confirmDeleteTasks ?? this.confirmDeleteTasks,
+      languageCode: languageCode ?? this.languageCode,
+      autoShowWhatsNew: autoShowWhatsNew ?? this.autoShowWhatsNew,
     );
+  }
+
+  /// Exports ONLY non-secret user preferences for cloud sync.
+  /// Strictly excludes `geminiApiKey`, `openaiApiKey`, `apiKeys`, and `customEndpoints`.
+  Map<String, dynamic> toSyncMap() {
+    return {
+      'prayerConfigs': prayerConfigs.map((k, v) => MapEntry(k, v.toJson())),
+      'isRamadanModeEnabled': isRamadanModeEnabled,
+      'themeMode': themeMode,
+      'calculationMethod': calculationMethod,
+      'confirmDeleteTasks': confirmDeleteTasks,
+      'languageCode': languageCode,
+      'autoShowWhatsNew': autoShowWhatsNew,
+    };
   }
 }
 
@@ -113,6 +135,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _themeModeKey = 'setting_theme_mode';
   static const String _calcMethodKey = 'setting_calc_method';
   static const String _confirmDeleteTasksKey = 'setting_confirm_delete_tasks';
+  static const String _languageCodeKey = 'setting_language_code';
+  static const String _autoShowWhatsNewKey = 'setting_auto_show_whats_new';
 
   @override
   SiyaqSettings build() {
@@ -136,6 +160,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       themeMode: 'system',
       calculationMethod: 'Makkah',
       confirmDeleteTasks: true,
+      languageCode: 'ar',
+      autoShowWhatsNew: true,
     );
   }
 
@@ -201,6 +227,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       themeMode: prefs.getString(_themeModeKey) ?? prefs.getString('theme_mode') ?? 'system',
       calculationMethod: prefs.getString(_calcMethodKey) ?? 'Makkah',
       confirmDeleteTasks: prefs.getBool(_confirmDeleteTasksKey) ?? true,
+      languageCode: prefs.getString(_languageCodeKey) ?? 'ar',
+      autoShowWhatsNew: prefs.getBool(_autoShowWhatsNewKey) ?? true,
     );
   }
 
@@ -288,6 +316,76 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     state = state.copyWith(themeMode: mode);
   }
 
+  Future<void> setLanguageCode(String code) async {
+    final normalized = code == 'en' ? 'en' : 'ar';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageCodeKey, normalized);
+    state = state.copyWith(languageCode: normalized);
+  }
+
+  Future<void> setAutoShowWhatsNew(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_autoShowWhatsNewKey, value);
+    state = state.copyWith(autoShowWhatsNew: value);
+  }
+
+  Future<void> applySyncedSettings(Map<String, dynamic> map) async {
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, PrayerConfig> nextConfigs = state.prayerConfigs;
+    if (map['prayerConfigs'] is Map) {
+      try {
+        final raw = Map<String, dynamic>.from(map['prayerConfigs'] as Map);
+        nextConfigs = raw.map(
+          (k, v) => MapEntry(
+            k,
+            PrayerConfig.fromJson(Map<String, dynamic>.from(v as Map)),
+          ),
+        );
+        await prefs.setString(
+          _prayerConfigsKey,
+          jsonEncode(nextConfigs.map((k, v) => MapEntry(k, v.toJson()))),
+        );
+      } catch (_) {}
+    }
+
+    final nextRamadan = map['isRamadanModeEnabled'] is bool
+        ? map['isRamadanModeEnabled'] as bool
+        : state.isRamadanModeEnabled;
+    final nextTheme = map['themeMode'] is String
+        ? map['themeMode'] as String
+        : state.themeMode;
+    final nextCalc = map['calculationMethod'] is String
+        ? map['calculationMethod'] as String
+        : state.calculationMethod;
+    final nextConfirmDelete = map['confirmDeleteTasks'] is bool
+        ? map['confirmDeleteTasks'] as bool
+        : state.confirmDeleteTasks;
+    final rawLang = map['languageCode'] ?? map['locale'];
+    final nextLang = (rawLang is String && (rawLang == 'en' || rawLang == 'ar'))
+        ? rawLang
+        : state.languageCode;
+    final nextWhatsNew = map['autoShowWhatsNew'] is bool
+        ? map['autoShowWhatsNew'] as bool
+        : state.autoShowWhatsNew;
+
+    await prefs.setBool(_ramadanModeKey, nextRamadan);
+    await prefs.setString(_themeModeKey, nextTheme);
+    await prefs.setString(_calcMethodKey, nextCalc);
+    await prefs.setBool(_confirmDeleteTasksKey, nextConfirmDelete);
+    await prefs.setString(_languageCodeKey, nextLang);
+    await prefs.setBool(_autoShowWhatsNewKey, nextWhatsNew);
+
+    state = state.copyWith(
+      prayerConfigs: nextConfigs,
+      isRamadanModeEnabled: nextRamadan,
+      themeMode: nextTheme,
+      calculationMethod: nextCalc,
+      confirmDeleteTasks: nextConfirmDelete,
+      languageCode: nextLang,
+      autoShowWhatsNew: nextWhatsNew,
+    );
+  }
+
   Future<void> resetSettings() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_themeModeKey);
@@ -300,6 +398,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_customEndpointsKey);
     await prefs.remove(_ramadanModeKey);
     await prefs.remove(_confirmDeleteTasksKey);
+    await prefs.remove(_languageCodeKey);
+    await prefs.remove(_autoShowWhatsNewKey);
 
     final defaultConfigs = {
       'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),
@@ -320,6 +420,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       isRamadanModeEnabled: false,
       themeMode: 'system',
       confirmDeleteTasks: true,
+      languageCode: 'ar',
+      autoShowWhatsNew: true,
     );
   }
 }

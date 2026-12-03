@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../providers/settings_provider.dart';
@@ -40,6 +42,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'aistudio.google.com',
       'desc': 'أحدث نماذج Google الرائدة لعام 2026 فائقة الذكاء والسرعة في التخطيط والجدولة.',
+      'descEn': 'Google’s latest flagship models—ultra-fast intelligence for smart planning and scheduling.',
       'hint': 'AIzaSy...',
     },
     {
@@ -61,6 +64,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'platform.openai.com',
       'desc': 'سلسلة GPT-5.6 و o3 المتقدمة ذات التفكير المنطقي العميق في تنظيم الجداول.',
+      'descEn': 'Advanced GPT-5.6 & o3 reasoning models built for structured schedule organization.',
       'hint': 'sk-proj-...',
     },
     {
@@ -77,6 +81,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'console.anthropic.com',
       'desc': 'استثنائي في التحليل اللغوي والتفكير المنطقي المعقد وجدولة المهام.',
+      'descEn': 'Exceptional at nuanced language understanding, deep reasoning, and task planning.',
       'hint': 'sk-ant-api03-...',
     },
     {
@@ -93,6 +98,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'console.x.ai',
       'desc': 'أحدث نماذج Grok-4.6 الذكية فائقة السرعة مع سياق استيعاب ضخم.',
+      'descEn': 'High-speed Grok-4.6 intelligence with a massive context window.',
       'hint': 'xai-...',
     },
     {
@@ -107,6 +113,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'platform.deepseek.com',
       'desc': 'نماذج DeepSeek-V3 و DeepSeek-R1 المتفوقة عالمياً بأقل تكلفة تشغيل.',
+      'descEn': 'Top-performing DeepSeek-V3 and DeepSeek-R1 models at minimal running cost.',
       'hint': 'sk-...',
     },
     {
@@ -124,6 +131,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'console.groq.com',
       'desc': 'الاستجابة الأسرع عالمياً في معالجة الاستفسارات بنماذج Llama و DeepSeek على معالجات LPU.',
+      'descEn': 'Ultra-low-latency Llama and DeepSeek inference powered by Groq LPU.',
       'hint': 'gsk_...',
     },
     {
@@ -140,6 +148,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'console.mistral.ai',
       'desc': 'نماذج أوروبية رائدة ومفتوحة في المعالجة الذكية والتخطيط.',
+      'descEn': 'Leading European open and frontier models for fast planning and reasoning.',
       'hint': '...',
     },
     {
@@ -162,6 +171,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'openrouter.ai',
       'desc': 'بوابة شاملة توفر الوصول لكافة نماذج العالم بمفتاح واحد موحد.',
+      'descEn': 'Unified gateway giving you access to top models worldwide with one API key.',
       'hint': 'sk-or-v1-...',
     },
     {
@@ -177,6 +187,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'dashboard.cohere.com',
       'desc': 'متخصص في دقة البحث واسترجاع السياق وفهم المحادثات.',
+      'descEn': 'Specialized in accurate retrieval, context grounding, and conversational tasks.',
       'hint': '...',
     },
     {
@@ -193,11 +204,13 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'api.together.xyz',
       'desc': 'استضافة سريعة لأحدث النماذج المفتوحة المصدر بجودة عالية.',
+      'descEn': 'High-speed hosting for leading open-source models with reliable quality.',
       'hint': '...',
     },
     {
       'id': 'custom',
       'name': 'نموذج محلي / مخصص (Custom & Ollama)',
+      'nameEn': 'Local / Custom Model (Ollama & LM Studio)',
       'company': 'Local / Ollama / LM Studio',
       'icon': Icons.computer_rounded,
       'color': Color(0xFF64748B),
@@ -210,6 +223,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
       ],
       'docsUrl': 'ollama.com',
       'desc': 'ربط سيرفر محلي خاص بك متوافق مع OpenAI API مثل Ollama أو LM Studio بدون إنترنت.',
+      'descEn': 'Connect your own OpenAI-compatible local server such as Ollama or LM Studio offline.',
       'hint': 'http://localhost:11434/v1',
       'hasEndpoint': true,
     },
@@ -329,15 +343,17 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final settings = ref.watch(settingsProvider);
+    final l10n = context.l10n;
+    final isAr = context.isArabic;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: FloatingAppBar(
         scrollController: _scrollController,
         showBackButton: true,
-        title: const Text(
-          'مزودي الذكاء الاصطناعي و الـ API',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        title: Text(
+          l10n.apiScreenTitle,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
       ),
       body: Container(
@@ -351,6 +367,69 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                 controller: _scrollController,
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
                 children: [
+                  // Strict Local-Only API Key Privacy Notice Banner
+                  SolariumGlassContainer(
+                    margin: const EdgeInsets.only(bottom: 14.0),
+                    padding: const EdgeInsets.all(16.0),
+                    customBgColor: isDark
+                        ? const Color(0x1610B981)
+                        : const Color(0xCCECFDF5),
+                    customBorderColor: isDark
+                        ? const Color(0x6610B981)
+                        : const Color(0xFF6EE7B7),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(9),
+                          decoration: BoxDecoration(
+                            color: (isDark
+                                    ? const Color(0xFF34D399)
+                                    : const Color(0xFF059669))
+                                .withOpacity(0.18),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.verified_user_rounded,
+                            color: isDark
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF059669),
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.apiPrivacyBannerTitle,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: isDark
+                                      ? const Color(0xFFA7F3D0)
+                                      : const Color(0xFF065F46),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                l10n.apiPrivacyBannerBody,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  height: 1.45,
+                                  color: isDark
+                                      ? Colors.white70
+                                      : const Color(0xFF047857),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
                   // بطاقة التوضيح والمعلومات
                   SolariumGlassContainer(
                     margin: const EdgeInsets.only(bottom: 20.0),
@@ -372,7 +451,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'ربط مفاتيح الذكاء الاصطناعي (API Keys)',
+                                l10n.apiScreenTitle,
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -381,7 +460,9 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                'يتيح لك ميقاف التبديل الحر بين كافة مزودي الذكاء الاصطناعي العالميين لعام 2026. يتم حفظ جميع المفاتيح بأمان تام وتشفير محلي على جهازك فقط.',
+                                isAr
+                                    ? 'يتيح لك ميقاف التبديل الحر بين كافة مزودي الذكاء الاصطناعي العالميين بمرونة وسرعة فائقة.'
+                                    : 'Switch freely between global AI providers using your own keys stored only on this device.',
                                 style: TextStyle(
                                   fontSize: 12,
                                   height: 1.4,
@@ -415,13 +496,18 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
     bool isDark,
   ) {
     final id = provider['id'] as String;
-    final name = provider['name'] as String;
+    final isAr = context.isArabic;
+    final name = isAr
+        ? provider['name'] as String
+        : (provider['nameEn'] as String? ?? provider['name'] as String);
     final company = provider['company'] as String;
     final icon = provider['icon'] as IconData;
     final color = provider['color'] as Color;
     final models = provider['models'] as List<String>;
     final docsUrl = provider['docsUrl'] as String;
-    final desc = provider['desc'] as String;
+    final desc = isAr
+        ? provider['desc'] as String
+        : (provider['descEn'] as String? ?? provider['desc'] as String);
     final hint = provider['hint'] as String;
     final hasEndpoint = provider['hasEndpoint'] == true;
 
@@ -485,7 +571,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                                 border: Border.all(color: color.withOpacity(0.4)),
                               ),
                               child: Text(
-                                'المزود النشط حالياً',
+                                context.l10n.apiActiveProviderBadge,
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.bold,
@@ -541,7 +627,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
             // Endpoint input (if applicable)
             if (hasEndpoint) ...[
               Text(
-                'رابط السيرفر المخصص (Endpoint URL):',
+                context.l10n.apiEndpointLabel,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
@@ -566,7 +652,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
 
             // API Key Input Row
             Text(
-              'مفتاح الـ API Key:',
+              context.l10n.apiKeyLabel,
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -605,7 +691,7 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                 ),
                 const SizedBox(width: 8),
                 IconButton(
-                  tooltip: 'لصق المفتاح من الحافظة',
+                  tooltip: context.isArabic ? 'لصق المفتاح من الحافظة' : 'Paste API Key',
                   icon: Icon(Icons.paste_rounded, color: color, size: 20),
                   style: IconButton.styleFrom(
                     backgroundColor: color.withOpacity(isDark ? 0.15 : 0.1),
@@ -622,63 +708,58 @@ class _ApiKeysManagerScreenState extends ConsumerState<ApiKeysManagerScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('حفظ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                  child: Text(context.l10n.apiSaveBtn, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
             const SizedBox(height: 12),
 
-            // Model Selector Dropdown & Custom Model Button
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
+            // Model Selector Frosted Dropdown & Custom Model Button (constrained for narrow mobile!)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
-                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'النموذج: ',
+                      '${context.l10n.apiModelLabel} ',
                       style: TextStyle(
                         fontSize: 12,
                         color: isDark ? Colors.white60 : const Color(0xFF64748B),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    DropdownButton<String>(
-                      value: dropdownItems.contains(selectedModel) ? selectedModel : dropdownItems.first,
-                      underline: const SizedBox(),
-                      dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    Expanded(
+                      child: SolariumGlassDropdown<String>(
+                        value: dropdownItems.contains(selectedModel) ? selectedModel : dropdownItems.first,
+                        compact: true,
+                        accentColor: color,
+                        borderRadius: 12,
+                        items: dropdownItems
+                            .map((m) => SolariumDropdownItem<String>(value: m, label: m))
+                            .toList(),
+                        onChanged: (val) {
+                          if (val != null) {
+                            ref.read(settingsProvider.notifier).setProviderModel(id, val);
+                          }
+                        },
                       ),
-                      items: dropdownItems.map((m) => DropdownMenuItem<String>(
-                        value: m,
-                        child: Text(m),
-                      )).toList(),
-                      onChanged: (val) {
-                        if (val != null) {
-                          ref.read(settingsProvider.notifier).setProviderModel(id, val);
-                        }
-                      },
                     ),
+                    const SizedBox(width: 4),
                     IconButton(
-                      icon: const Icon(Icons.edit_note_rounded, size: 18),
-                      tooltip: 'كتابة اسم نموذج مخصص يدوياً',
+                      icon: const Icon(Icons.edit_note_rounded, size: 19),
+                      tooltip: context.l10n.apiCustomModelTooltip,
                       constraints: const BoxConstraints(),
-                      padding: const EdgeInsets.all(4),
+                      padding: const EdgeInsets.all(6),
                       color: color,
                       onPressed: () => _showCustomModelDialog(id, selectedModel),
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
                 Text(
-                  'الموقع: $docsUrl',
+                  context.l10n.apiWebsiteLabel(docsUrl),
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 10.5,
                     color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
                   ),
                 ),

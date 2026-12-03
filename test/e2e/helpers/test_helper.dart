@@ -9,6 +9,7 @@ import 'package:intl/number_symbols.dart';
 import 'package:siyaq/core/services/prayer_service.dart';
 import 'package:siyaq/core/models/prayer_times.dart';
 import 'package:siyaq/features/dashboard/providers/schedule_provider.dart';
+import 'package:siyaq/l10n/app_localizations.dart';
 
 class MockPrayerService implements PrayerService {
   @override
@@ -45,10 +46,9 @@ Widget createTestableWidget(Widget child, {List<dynamic> overrides = const []}) 
     ],
     child: MaterialApp(
       locale: const Locale('ar'),
-      supportedLocales: const [
-        Locale('ar'),
-      ],
+      supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
+        AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
@@ -60,11 +60,12 @@ Widget createTestableWidget(Widget child, {List<dynamic> overrides = const []}) 
 
 Future<void> initTestLocale() async {
   await initializeDateFormatting('ar', null);
+  await initializeDateFormatting('en', null);
   dateTimeSymbols['ar'].ZERODIGIT = '0';
   
   numberFormatSymbols.forEach((key, value) {
     if (key.toString().startsWith('ar')) {
-      final sym = value as NumberSymbols;
+      final sym = value;
       if (sym.ZERO_DIGIT != '0') {
         numberFormatSymbols[key] = NumberSymbols(
           NAME: sym.NAME,

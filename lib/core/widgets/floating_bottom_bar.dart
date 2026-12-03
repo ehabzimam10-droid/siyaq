@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'solarium_glass_container.dart';
 import '../theme/colors.dart';
+import '../../features/tours/tour_models.dart';
 
 class FloatingBottomBarItem {
   final IconData icon;
   final String label;
+  final TourTargetId? tourTargetId;
 
   FloatingBottomBarItem({
     required this.icon,
     required this.label,
+    this.tourTargetId,
   });
 }
 
@@ -42,20 +45,20 @@ class FloatingBottomBar extends StatelessWidget {
           ),
           child: SolariumGlassContainer(
           borderRadius: 28.0,
-          padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 12.0),
+          padding: const EdgeInsets.symmetric(vertical: 8.0, horizontal: 8.0),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: List.generate(items.length, (index) {
               final item = items[index];
               final isSelected = index == selectedIndex;
               
-              return InkWell(
+              final navButton = InkWell(
                 onTap: () => onTap(index),
                 borderRadius: BorderRadius.circular(20),
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 300),
                   curve: Curves.easeInOutCubic,
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
                   decoration: BoxDecoration(
                     color: isSelected 
                         ? (isDark 
@@ -75,19 +78,33 @@ class FloatingBottomBar extends StatelessWidget {
                         size: isSelected ? 26 : 22,
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        item.label,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                          color: isSelected 
-                              ? (isDark ? Colors.white : const Color(0xFFB45309))
-                              : (isDark ? SiyaqColors.darkTextSecondary : SiyaqColors.lightTextSecondary),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          item.label,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            color: isSelected 
+                                ? (isDark ? Colors.white : const Color(0xFFB45309))
+                                : (isDark ? SiyaqColors.darkTextSecondary : SiyaqColors.lightTextSecondary),
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
+              );
+
+              return Expanded(
+                child: item.tourTargetId != null
+                    ? TourTarget(
+                        id: item.tourTargetId!,
+                        child: navButton,
+                      )
+                    : navButton,
               );
             }),
           ),

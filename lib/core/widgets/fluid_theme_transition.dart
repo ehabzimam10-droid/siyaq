@@ -19,8 +19,7 @@ class FluidThemeTransition extends StatefulWidget {
 class _FluidThemeTransitionState extends State<FluidThemeTransition>
     with SingleTickerProviderStateMixin {
   late AnimationController _transitionController;
-  ThemeMode? _previousThemeMode;
-  Offset _epicenter = const Offset(50, 50);
+  final Offset _epicenter = const Offset(50, 50);
 
   @override
   void initState() {
@@ -29,14 +28,12 @@ class _FluidThemeTransitionState extends State<FluidThemeTransition>
       vsync: this,
       duration: const Duration(milliseconds: 750),
     );
-    _previousThemeMode = widget.themeMode;
   }
 
   @override
   void didUpdateWidget(covariant FluidThemeTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.themeMode != widget.themeMode) {
-      _previousThemeMode = oldWidget.themeMode;
       _transitionController.forward(from: 0.0);
     }
   }

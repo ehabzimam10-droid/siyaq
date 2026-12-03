@@ -3,9 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'solarium_glass_container.dart';
 import 'siyaq_toast.dart';
-import '../theme/colors.dart';
+import '../localization/l10n_ext.dart';
 import 'avatar_widget.dart';
 import '../../features/settings/providers/settings_provider.dart';
+import '../../features/tours/tour_models.dart';
 
 class FloatingAppBar extends ConsumerStatefulWidget implements PreferredSizeWidget {
   final Widget? title;
@@ -98,11 +99,20 @@ class _FloatingAppBarState extends ConsumerState<FloatingAppBar> {
         onPressed: () => Navigator.of(context).pop(),
       );
     } else {
-      leadingWidget = widget.leading ?? const Padding(
-        padding: EdgeInsets.only(left: 8.0),
-        child: AvatarWidget(size: 36),
-      );
+      leadingWidget = widget.leading ??
+          const Center(
+            widthFactor: 1.0,
+            child: Padding(
+              padding: EdgeInsetsDirectional.only(end: 6.0),
+              child: TourTarget(
+                id: TourTargetId.topAvatar,
+                child: AvatarWidget(size: 40),
+              ),
+            ),
+          );
     }
+
+    final l10n = context.l10n;
 
     // أزرار الجهة اليمنى (Actions)
     List<Widget> actionWidgets = widget.actions ?? [
@@ -112,7 +122,7 @@ class _FloatingAppBarState extends ConsumerState<FloatingAppBar> {
           isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
           color: isDark ? Colors.white70 : Colors.black87,
         ),
-        tooltip: isDark ? 'الوضع النهاري' : 'الوضع الليلي',
+        tooltip: isDark ? l10n.lightModeTooltip : l10n.darkModeTooltip,
         onPressed: () {
           final nextMode = isDark ? 'light' : 'dark';
           ref.read(settingsProvider.notifier).setThemeMode(nextMode);
@@ -126,7 +136,7 @@ class _FloatingAppBarState extends ConsumerState<FloatingAppBar> {
         onPressed: () {
           SiyaqToast.show(
             context,
-            'لا توجد إشعارات جديدة حالياً',
+            l10n.noNotifications,
             type: SiyaqToastType.info,
           );
         },

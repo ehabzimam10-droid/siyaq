@@ -1,5 +1,3 @@
-import 'package:intl/intl.dart';
-
 class PrayerTimes {
   final DateTime fajr;
   final DateTime sunrise;

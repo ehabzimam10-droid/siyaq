@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/theme/colors.dart';
-import '../../../core/widgets/solarium_glass_container.dart';
-import '../../../core/widgets/siyaq_time_picker.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
+import '../../tours/tour_models.dart';
 import '../providers/schedule_provider.dart';
 
 class TaskAdditionSheet extends ConsumerStatefulWidget {
@@ -17,6 +19,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
   final int? fixedWeekday; // 1 (Mon) - 7 (Sun)
   final TaskItem? taskToEdit;
   final bool isFromCalendar;
+  final bool scrollToPrayerReaction;
 
   const TaskAdditionSheet({
     super.key,
@@ -27,6 +30,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
     this.fixedWeekday,
     this.taskToEdit,
     this.isFromCalendar = false,
+    this.scrollToPrayerReaction = false,
   });
 
   @override
@@ -36,6 +40,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
 class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
   final _titleController = TextEditingController();
   final _descController = TextEditingController();
+  final _scrollController = ScrollController();
   
   late TimeOfDay _startTime;
   late TimeOfDay _endTime;
@@ -69,35 +74,78 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       _taskType = widget.allowedTaskType;
       _weekday = widget.fixedWeekday ?? widget.initialDate.weekday;
     }
+
+    if (widget.scrollToPrayerReaction) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (!_jumpToPrayerReactionTarget()) {
+          Future<void>.delayed(const Duration(milliseconds: 60), () {
+            if (mounted) _jumpToPrayerReactionTarget();
+          });
+        }
+      });
+    }
+  }
+
+  /// Jumps directly to the prayer adaptation block for tour previews.
+  bool _jumpToPrayerReactionTarget() {
+    if (!_scrollController.hasClients ||
+        !_scrollController.position.hasContentDimensions) {
+      return false;
+    }
+    final targetCtx =
+        TourTargetRegistry.keyFor(TourTargetId.taskSheetPrayerReaction)
+            .currentContext;
+    final ro = targetCtx?.findRenderObject();
+    if (ro != null && ro.attached) {
+      final vp = RenderAbstractViewport.of(ro);
+      final reveal = vp
+          .getOffsetToReveal(ro, 0.12)
+          .offset
+          .clamp(
+            _scrollController.position.minScrollExtent,
+            _scrollController.position.maxScrollExtent,
+          )
+          .toDouble();
+      _scrollController.jumpTo(reveal);
+      return true;
+    }
+    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+    return true;
   }
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _titleController.dispose();
     _descController.dispose();
     super.dispose();
   }
 
-  // تحويل الوقت إلى صيغة 12 ساعة بالعربية (ص / م)
-  String _format12HourArabic(TimeOfDay time) {
+  // تنسيق الوقت بنظام 12 ساعة حسب اللغة
+  String _format12Hour(BuildContext context, TimeOfDay time) {
+    final l10n = context.l10n;
+    final isAr = context.isArabic;
     final hour = time.hour;
     final minute = time.minute.toString().padLeft(2, '0');
-    final period = hour < 12 ? 'ص' : 'م';
+    final period = isAr ? (hour < 12 ? 'ص' : 'م') : (hour < 12 ? 'AM' : 'PM');
     final displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
+    assert(l10n.appTitle.isNotEmpty);
     return '$displayHour:$minute $period';
   }
 
-  // فتح نافذة اختيار الوقت بنظام 12 ساعة مع خيارات صباحاً ومساءً
+  // فتح نافذة اختيار الوقت بنظام 12 ساعة
   Future<void> _selectTime(BuildContext context, bool isStart) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
     final initial = isStart ? _startTime : _endTime;
 
     final TimeOfDay? picked = await showTimePicker(
       context: context,
       initialTime: initial,
-      helpText: isStart ? 'اختر وقت البدء' : 'اختر وقت الانتهاء',
-      confirmText: 'موافق',
-      cancelText: 'إلغاء',
+      helpText: isStart ? l10n.taskSheetStartTime : l10n.taskSheetEndTime,
+      confirmText: context.isArabic ? 'موافق' : 'OK',
+      cancelText: l10n.cancelAction,
       builder: (context, child) {
         return Theme(
           data: isDark
@@ -165,7 +213,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     });
   }
 
-  String _getCalculatedDurationString() {
+  String _getCalculatedDurationString(BuildContext context) {
     final startMin = _startTime.hour * 60 + _startTime.minute;
     var endMin = _endTime.hour * 60 + _endTime.minute;
     if (endMin <= startMin) {
@@ -174,21 +222,23 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     final diff = endMin - startMin;
     final hours = diff ~/ 60;
     final mins = diff % 60;
+    final isAr = context.isArabic;
 
     if (hours > 0 && mins > 0) {
-      return '$hours س و $mins د';
+      return isAr ? '$hours س و $mins د' : '${hours}h ${mins}m';
     } else if (hours > 0) {
-      return '$hours س';
+      return isAr ? '$hours س' : '${hours}h';
     } else {
-      return '$mins د';
+      return isAr ? '$mins د' : '${mins}m';
     }
   }
 
-  Future<void> _saveTask({bool saveForTodayOnly = false}) async {
+  Future<void> _saveTask() async {
+    final l10n = context.l10n;
     if (_titleController.text.isEmpty) {
       SiyaqToast.show(
         context,
-        'الرجاء إدخال عنوان المهمة',
+        l10n.taskTitleRequiredToast,
         type: SiyaqToastType.warning,
       );
       return;
@@ -197,7 +247,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     if (_startTime.hour == _endTime.hour && _startTime.minute == _endTime.minute) {
       SiyaqToast.show(
         context,
-        'وقت البدء والانتهاء متطابقان (المدة 0 دقيقة)، يرجى تحديد فترة زمنية للمهمة',
+        l10n.taskZeroDurationToast,
         type: SiyaqToastType.warning,
       );
       return;
@@ -251,8 +301,8 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
         SiyaqToast.show(
           context,
           _applyToWeeklyRoutine
-              ? 'تم حفظ التعديل وتطبيقه على الروتين الأسبوعي بنجاح! 🔄'
-              : 'تم حفظ التعديل لهذا اليوم المحدد فقط بنجاح! 📅',
+              ? l10n.taskUpdatedWeeklyToast
+              : l10n.taskUpdatedSingleToast,
           type: SiyaqToastType.success,
         );
       }
@@ -287,7 +337,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     
     SiyaqToast.show(
       context,
-      'تمت إضافة المهمة بنجاح في ميقاف ✨',
+      l10n.taskAddedToast,
       type: SiyaqToastType.success,
     );
   }
@@ -295,8 +345,10 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
   void _showConflictDialog(TaskItem newTask, List<TaskItem> conflicts) {
     showDialog(
       context: context,
-      builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
+      builder: (ctx) {
+        final isDark = Theme.of(ctx).brightness == Brightness.dark;
+        final l10n = ctx.l10n;
+        final isAr = ctx.isArabic;
         return Dialog(
           backgroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -310,21 +362,27 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                   children: [
                     const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent, size: 28),
                     const SizedBox(width: 8),
-                    Text(
-                      'تعارض في المواعيد!',
-                      style: TextStyle(
-                        fontSize: 18, 
-                        fontWeight: FontWeight.bold,
-                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    Expanded(
+                      child: Text(
+                        l10n.taskConflictTitle,
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'المهمة الجديدة تتقاطع مع ${conflicts.length} مهمة في جدولك:\n'
-                  '${conflicts.map((c) => "• ${c.title}").join("\n")}\n\n'
-                  'ماذا تريد أن تفعل؟',
+                  isAr
+                      ? 'المهمة الجديدة تتقاطع مع ${conflicts.length} مهمة في جدولك:\n'
+                          '${conflicts.map((c) => "• ${c.title}").join("\n")}\n\n'
+                          'ماذا تريد أن تفعل؟'
+                      : 'This task overlaps with ${conflicts.length} existing task(s):\n'
+                          '${conflicts.map((c) => "• ${c.title}").join("\n")}\n\n'
+                          'How would you like to handle this?',
                   style: TextStyle(
                     color: isDark ? Colors.white70 : const Color(0xFF475569),
                   ),
@@ -333,11 +391,11 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                 ElevatedButton.icon(
                   onPressed: () {
                     ref.read(scheduleProvider.notifier).resolveConflictingTasks(newTask, conflicts, 'trim');
+                    Navigator.of(ctx).pop();
                     Navigator.of(context).pop();
-                    Navigator.of(this.context).pop();
                   },
                   icon: const Icon(Icons.cut_rounded, size: 18),
-                  label: const Text('قص واقتطاع أوقات المهام المتعارضة'),
+                  label: Text(l10n.taskConflictTrim),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: SiyaqColors.accentGold,
                     foregroundColor: Colors.black87,
@@ -349,11 +407,11 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                 ElevatedButton.icon(
                   onPressed: () {
                     ref.read(scheduleProvider.notifier).resolveConflictingTasks(newTask, conflicts, 'delete');
+                    Navigator.of(ctx).pop();
                     Navigator.of(context).pop();
-                    Navigator.of(this.context).pop();
                   },
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                  label: const Text('حذف واستبدال المهام المتعارضة تماماً'),
+                  label: Text(l10n.taskConflictDelete),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.redAccent,
                     foregroundColor: Colors.white,
@@ -363,9 +421,9 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                 ),
                 const SizedBox(height: 8),
                 TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
+                  onPressed: () => Navigator.of(ctx).pop(),
                   child: Text(
-                    'إلغاء الإضافة',
+                    l10n.taskConflictCancel,
                     style: TextStyle(color: isDark ? Colors.white60 : const Color(0xFF64748B)),
                   ),
                 ),
@@ -403,6 +461,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       ),
       padding: const EdgeInsets.all(24.0),
       child: SingleChildScrollView(
+        controller: _scrollController,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -410,12 +469,17 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'إضافة مهمة في ميقاف',
-                  style: TextStyle(
-                    fontSize: 18, 
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                Expanded(
+                  child: Text(
+                    widget.taskToEdit != null
+                        ? context.l10n.taskSheetEditTitle
+                        : context.l10n.taskSheetAddTitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18, 
+                      fontWeight: FontWeight.bold,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
                   ),
                 ),
                 IconButton(
@@ -426,12 +490,12 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             ),
             const SizedBox(height: 16),
 
-            _buildTaskTypeContextBadge(isDark),
+            _buildTaskTypeContextBadge(context, isDark),
             const SizedBox(height: 16),
 
             if ((_taskType == 'weekly_routine' || _taskType == 'ramadan') && widget.fixedWeekday == null) ...[
               Text(
-                'يوم التكرار', 
+                context.l10n.taskSheetRepeatDay,
                 style: TextStyle(
                   fontWeight: FontWeight.bold, 
                   fontSize: 13,
@@ -439,24 +503,16 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
+              SolariumGlassDropdown<int>(
                 value: _weekday,
-                isExpanded: true,
-                dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A), fontSize: 14),
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                ),
-                items: const [
-                  DropdownMenuItem(value: 1, child: Text('الاثنين')),
-                  DropdownMenuItem(value: 2, child: Text('الثلاثاء')),
-                  DropdownMenuItem(value: 3, child: Text('الأربعاء')),
-                  DropdownMenuItem(value: 4, child: Text('الخميس')),
-                  DropdownMenuItem(value: 5, child: Text('الجمعة')),
-                  DropdownMenuItem(value: 6, child: Text('السبت')),
-                  DropdownMenuItem(value: 7, child: Text('الأحد')),
+                items: [
+                  SolariumDropdownItem(value: 1, label: context.l10n.dayMonday),
+                  SolariumDropdownItem(value: 2, label: context.l10n.dayTuesday),
+                  SolariumDropdownItem(value: 3, label: context.l10n.dayWednesday),
+                  SolariumDropdownItem(value: 4, label: context.l10n.dayThursday),
+                  SolariumDropdownItem(value: 5, label: context.l10n.dayFriday),
+                  SolariumDropdownItem(value: 6, label: context.l10n.daySaturday),
+                  SolariumDropdownItem(value: 7, label: context.l10n.daySunday),
                 ],
                 onChanged: (val) {
                   if (val != null) {
@@ -472,8 +528,8 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             TextField(
               controller: _titleController,
               style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A)),
-              decoration: const InputDecoration(
-                labelText: 'عنوان المهمة',
+              decoration: InputDecoration(
+                labelText: context.l10n.taskSheetTitleLabel,
               ),
             ),
             const SizedBox(height: 12),
@@ -481,8 +537,8 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             TextField(
               controller: _descController,
               style: TextStyle(color: isDark ? Colors.white : const Color(0xFF0F172A)),
-              decoration: const InputDecoration(
-                labelText: 'تفاصيل إضافية (اختياري)',
+              decoration: InputDecoration(
+                labelText: context.l10n.taskSheetDescLabel,
               ),
             ),
             const SizedBox(height: 16),
@@ -490,14 +546,18 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  'توقيت المهمة والمدة', 
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold, 
-                    fontSize: 13,
-                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                Flexible(
+                  child: Text(
+                    context.l10n.taskSheetTimingTitle,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold, 
+                      fontSize: 13,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -517,7 +577,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        'المدة: ${_getCalculatedDurationString()}',
+                        context.l10n.taskSheetDuration(_getCalculatedDurationString(context)),
                         style: TextStyle(
                           fontSize: 12, 
                           fontWeight: FontWeight.bold, 
@@ -551,7 +611,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'وقت البدء', 
+                            context.l10n.taskSheetStartTime,
                             style: TextStyle(
                               fontSize: 11, 
                               color: isDark ? Colors.white60 : const Color(0xFF64748B),
@@ -562,7 +622,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                _format12HourArabic(_startTime),
+                                _format12Hour(context, _startTime),
                                 style: TextStyle(
                                   fontSize: 15, 
                                   fontWeight: FontWeight.bold, 
@@ -596,7 +656,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'وقت الانتهاء', 
+                            context.l10n.taskSheetEndTime,
                             style: TextStyle(
                               fontSize: 11, 
                               color: isDark ? Colors.white60 : const Color(0xFF64748B),
@@ -607,7 +667,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                _format12HourArabic(_endTime),
+                                _format12Hour(context, _endTime),
                                 style: TextStyle(
                                   fontSize: 15, 
                                   fontWeight: FontWeight.bold, 
@@ -630,12 +690,12 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
               spacing: 6,
               runSpacing: 6,
               children: [
-                _buildQuickDurationChip('+15 د', 15, isDark),
-                _buildQuickDurationChip('+30 د', 30, isDark),
-                _buildQuickDurationChip('+45 د', 45, isDark),
-                _buildQuickDurationChip('+1 ساعة', 60, isDark),
-                _buildQuickDurationChip('+1.5 س', 90, isDark),
-                _buildQuickDurationChip('+2 ساعة', 120, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+15 د' : '+15m', 15, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+30 د' : '+30m', 30, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+45 د' : '+45m', 45, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+1 ساعة' : '+1h', 60, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+1.5 س' : '+1.5h', 90, isDark),
+                _buildQuickDurationChip(context.isArabic ? '+2 ساعة' : '+2h', 120, isDark),
               ],
             ),
             const SizedBox(height: 16),
@@ -650,7 +710,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  'هذه المهمة تمثل وقت النوم', 
+                  context.l10n.taskSheetSleepTitle,
                   style: TextStyle(
                     fontSize: 14, 
                     fontWeight: FontWeight.bold,
@@ -658,7 +718,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                   ),
                 ),
                 subtitle: Text(
-                  'سيقوم التطبيق بكتم الإشعارات وتلوينها بلون نوم مخصص', 
+                  context.l10n.taskSheetSleepSubtitle,
                   style: TextStyle(
                     fontSize: 12,
                     color: isDark ? Colors.white60 : const Color(0xFF64748B),
@@ -684,13 +744,13 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                   border: Border.all(color: Colors.redAccent.withOpacity(0.4)),
                 ),
                 child: Row(
-                  children: const [
-                    Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
-                    SizedBox(width: 10),
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 24),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        '⚠️ تنبيه حرج: يرجى التأكد من عدم النوم عن أداء الصلاة المكتوبة في وقتها!',
-                        style: TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold),
+                        context.l10n.taskSheetSleepWarning,
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold),
                       ),
                     ),
                   ],
@@ -699,27 +759,46 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             ],
 
             const SizedBox(height: 16),
-            Text(
-              'التفاعل مع أوقات الصلاة المتقاطعة', 
-              style: TextStyle(
-                fontWeight: FontWeight.bold, 
-                fontSize: 13,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
+            TourTarget(
+              id: TourTargetId.taskSheetPrayerReaction,
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withOpacity(0.03)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withOpacity(0.08)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      context.l10n.taskSheetPrayerReactionTitle,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _buildPrayerReactionCard('shift', context.l10n.reactionShiftTitle, context.l10n.reactionShiftSubtitle, isDark),
+                    const SizedBox(height: 6),
+                    _buildPrayerReactionCard('shift_before', context.l10n.reactionShiftBeforeTitle, context.l10n.reactionShiftBeforeSubtitle, isDark),
+                    const SizedBox(height: 6),
+                    _buildPrayerReactionCard('pause', context.l10n.reactionPauseTitle, context.l10n.reactionPauseSubtitle, isDark),
+                    const SizedBox(height: 6),
+                    _buildPrayerReactionCard('cancel', context.l10n.reactionCancelTitle, context.l10n.reactionCancelSubtitle, isDark),
+                    const SizedBox(height: 6),
+                    _buildPrayerReactionCard('none', context.l10n.reactionNoneTitle, context.l10n.reactionNoneSubtitle, isDark),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Column(
-              children: [
-                _buildPrayerReactionCard('shift', '⏩ إزاحة المهمة بعد الصلاة', 'تبدأ المهمة فور انتهاء وقت الصلاة المحدد', isDark),
-                const SizedBox(height: 6),
-                _buildPrayerReactionCard('shift_before', '⏪ إزاحة المهمة قبل الصلاة', 'يتم تقديم المهمة لتنتهي قبل دخول وقت الصلاة', isDark),
-                const SizedBox(height: 6),
-                _buildPrayerReactionCard('pause', '⏸️ تقطيع المهمة (إيقاف مؤقت)', 'أداء جزء قبل الصلاة وتكملة الباقي بعدها', isDark),
-                const SizedBox(height: 6),
-                _buildPrayerReactionCard('cancel', '✂️ إلغاء الجزء المتعارض فقط', 'تقليص المهمة بما يغطي وقت الصلاة فقط', isDark),
-                const SizedBox(height: 6),
-                _buildPrayerReactionCard('none', '⏺️ إبقاء كما هي (بدون تغيير)', 'المحافظة على موعد المهمة الأصلي بدون تعديل', isDark),
-              ],
             ),
             const SizedBox(height: 24),
 
@@ -742,7 +821,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                   contentPadding: EdgeInsets.zero,
                   activeColor: SiyaqColors.accentGold,
                   title: Text(
-                    'اعتماد التعديل على الروتين الأسبوعي',
+                    context.l10n.taskSheetApplyWeeklyTitle,
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.bold,
@@ -751,8 +830,8 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                   ),
                   subtitle: Text(
                     _applyToWeeklyRoutine
-                        ? 'سيتم تطبيق التعديل على هذا اليوم وكافة الأسابيع القادمة في الروتين الأسبوعي 🔄'
-                        : 'سيتم تطبيق التعديل على جدول هذا اليوم فقط دون التأثير على باقي الأسابيع 📅',
+                        ? context.l10n.taskSheetApplyWeeklyOn
+                        : context.l10n.taskSheetApplyWeeklyOff,
                     style: TextStyle(
                       fontSize: 11.5,
                       color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
@@ -778,7 +857,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               ),
               child: Text(
-                widget.taskToEdit != null ? 'حفظ التعديلات' : 'حفظ المهمة في ميقاف',
+                widget.taskToEdit != null ? context.l10n.taskSheetSaveEdits : context.l10n.taskSheetSaveNew,
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
             ),
@@ -788,7 +867,9 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     );
   }
 
-  Widget _buildTaskTypeContextBadge(bool isDark) {
+  Widget _buildTaskTypeContextBadge(BuildContext context, bool isDark) {
+    final l10n = context.l10n;
+    final localeTag = context.isArabic ? 'ar' : 'en';
     IconData icon;
     String title;
     String subtitle;
@@ -797,24 +878,28 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     switch (_taskType) {
       case 'weekly_routine':
         icon = Icons.calendar_view_week_rounded;
-        title = 'روتين أسبوعي متكرر';
-        subtitle = '📌 يتكرر تلقائياً كل أسبوع في يوم ${_getWeekdayArabicName(_weekday)}';
+        title = l10n.settingsWeeklyTitle;
+        subtitle = context.isArabic
+            ? '📌 يتكرر تلقائياً كل أسبوع في يوم ${_getWeekdayName(context, _weekday)}'
+            : '📌 Repeats every week on ${_getWeekdayName(context, _weekday)}';
         break;
       case 'ramadan':
         icon = Icons.nightlight_round;
-        title = 'خاص بجدول شهر رمضان المبارك';
-        subtitle = '🌙 يتكرر في رمضان كل يوم ${_getWeekdayArabicName(_weekday)}';
+        title = l10n.ramadanTitle;
+        subtitle = context.isArabic
+            ? '🌙 يتكرر في رمضان كل يوم ${_getWeekdayName(context, _weekday)}'
+            : '🌙 Repeats in Ramadan on ${_getWeekdayName(context, _weekday)}';
         break;
       case 'special_day':
         icon = Icons.auto_awesome_rounded;
-        title = 'يوم مميز وقالب خاص';
-        subtitle = '⭐ خاص بتاريخ ${DateFormat('yyyy/MM/dd', 'ar').format(widget.initialDate)}';
+        title = l10n.settingsTemplatesTitle;
+        subtitle = '⭐ ${DateFormat('yyyy/MM/dd', localeTag).format(widget.initialDate)}';
         break;
       case 'single_date':
       default:
         icon = Icons.today_rounded;
-        title = 'مهمة مؤقتة (لتاريخ محدد)';
-        subtitle = '📅 ${DateFormat('EEEE، d MMMM yyyy', 'ar').format(widget.initialDate)}';
+        title = context.isArabic ? 'مهمة مؤقتة (لتاريخ محدد)' : 'Single-Day Task';
+        subtitle = '📅 ${DateFormat('EEEE, d MMMM yyyy', localeTag).format(widget.initialDate)}';
         break;
     }
 
@@ -966,22 +1051,23 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     );
   }
 
-  String _getWeekdayArabicName(int weekday) {
+  String _getWeekdayName(BuildContext context, int weekday) {
+    final l10n = context.l10n;
     switch (weekday) {
       case 1:
-        return 'الاثنين';
+        return l10n.dayMonday;
       case 2:
-        return 'الثلاثاء';
+        return l10n.dayTuesday;
       case 3:
-        return 'الأربعاء';
+        return l10n.dayWednesday;
       case 4:
-        return 'الخميس';
+        return l10n.dayThursday;
       case 5:
-        return 'الجمعة';
+        return l10n.dayFriday;
       case 6:
-        return 'السبت';
+        return l10n.daySaturday;
       case 7:
-        return 'الأحد';
+        return l10n.daySunday;
       default:
         return '';
     }

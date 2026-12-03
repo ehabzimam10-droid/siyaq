@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:ota_update/ota_update.dart';
+import '../localization/l10n_ext.dart';
 import '../theme/colors.dart';
 import '../widgets/solarium_glass_container.dart';
 import '../widgets/siyaq_toast.dart';
@@ -104,7 +105,9 @@ class AppUpdateService {
       if (isManualCheck && context.mounted) {
         SiyaqToast.show(
           context,
-          'أنت تستخدم نسخة الويب المباشرة، تتحدث تلقائياً مع كل دخول! ✨',
+          context.isArabic
+              ? 'أنت تستخدم نسخة الويب المباشرة، تتحدث تلقائياً مع كل دخول! ✨'
+              : 'You are on the live Web app—updates apply automatically on every visit! ✨',
           type: SiyaqToastType.info,
         );
       }
@@ -340,7 +343,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
 
               // 2. العنوان
               Text(
-                'تحديث جديد متوفر لميقاف ✨',
+                context.l10n.updateDialogTitle,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -385,8 +388,8 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                   children: [
                     Text(
                       missed.length > 1
-                          ? 'ما الجديد عبر ${missed.length} تحديثات فائتة:'
-                          : 'ما الجديد في هذا الإصدار:',
+                          ? context.l10n.updateDialogMissedMulti(missed.length)
+                          : context.l10n.updateDialogMissedSingle,
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.bold,
@@ -519,7 +522,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                           ),
                         ),
                         child: Text(
-                          'لاحقاً',
+                          context.l10n.updateDialogLaterBtn,
                           style: TextStyle(
                             color: isDark ? Colors.white60 : const Color(0xFF64748B),
                             fontWeight: FontWeight.bold,
@@ -545,7 +548,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                         ),
                       ),
                       child: Text(
-                        _isDownloading ? 'جارٍ التحميل...' : 'تحديث وتثبيت الآن 🚀',
+                        _isDownloading ? context.l10n.updateDialogDownloadingBtn : context.l10n.updateDialogInstallBtn,
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.bold,

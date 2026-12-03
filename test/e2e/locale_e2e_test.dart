@@ -184,13 +184,21 @@ void main() {
 
     testWidgets('T2.F1.5: Verify that date picker dialog uses localizations corresponding to Arabic locale', (WidgetTester tester) async {
       final controller = ScrollController();
-      await tester.pumpWidget(createTestableWidget(CalendarScreen(scrollController: controller)));
+      final targetDate = DateTime(2026, 7, 10);
+      await tester.pumpWidget(
+        createTestableWidget(
+          CalendarScreen(scrollController: controller),
+          overrides: [
+            selectedDateProvider.overrideWith(() => MockSelectedDateNotifier(targetDate)),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
 
-      // Tap on DatePicker trigger button
-      final datePickerButton = find.text('اختر التاريخ');
-      expect(datePickerButton, findsOneWidget);
-      await tester.tap(datePickerButton);
+      // Tap on the central calendar date header to open DatePickerDialog
+      final datePickerTrigger = find.text('الجمعة');
+      expect(datePickerTrigger, findsOneWidget);
+      await tester.tap(datePickerTrigger);
       await tester.pumpAndSettle();
 
       // Verify that DatePicker dialog is shown and displays Arabic confirm/cancel labels

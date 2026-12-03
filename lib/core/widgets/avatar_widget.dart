@@ -1,175 +1,80 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../features/auth/models/user_profile.dart';
+import '../../features/auth/providers/user_profile_provider.dart';
+import '../../features/auth/screens/profile_screen.dart';
+import '../../features/auth/services/cloud_sync_service.dart';
+import '../localization/l10n_ext.dart';
 import '../theme/colors.dart';
-import 'solarium_glass_container.dart';
+import 'meeqaf_avatars.dart';
 
-class AvatarWidget extends StatefulWidget {
+class AvatarWidget extends ConsumerWidget {
   final double size;
+
   const AvatarWidget({super.key, this.size = 40.0});
 
   @override
-  State<AvatarWidget> createState() => _AvatarWidgetState();
-}
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(userProfileProvider);
+    final syncState = ref.watch(cloudSyncProvider);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final effectiveSync = profile.isSignedIn ? syncState : SyncStatus.guest;
 
-class _AvatarWidgetState extends State<AvatarWidget> {
-  static const String _avatarKey = 'selected_user_avatar_idx';
-  int _selectedAvatarIdx = 0;
+    final Color dotColor = switch (effectiveSync) {
+      SyncStatus.synced => const Color(0xFF10B981),
+      SyncStatus.syncing => SiyaqColors.accentGold,
+      SyncStatus.offline => const Color(0xFFF59E0B),
+      SyncStatus.guest =>
+        isDark ? Colors.white38 : const Color(0xFF94A3B8),
+    };
 
-  // 5 أفاتارات افتراضية بتدرجات لونية عصرية ونصوص مميزة
-  final List<Map<String, dynamic>> _avatars = [
-    {
-      'icon': '🧠',
-      'colors': [Colors.purpleAccent, Colors.deepPurple],
-    },
-    {
-      'icon': '✨',
-      'colors': [Colors.amber, Colors.orange],
-    },
-    {
-      'icon': '🌊',
-      'colors': [Colors.cyanAccent, Colors.blue],
-    },
-    {
-      'icon': '🦁',
-      'colors': [Colors.orangeAccent, Colors.red],
-    },
-    {
-      'icon': '🦉',
-      'colors': [Colors.lightGreenAccent, Colors.green],
-    },
-  ];
+    final double dotSize = (size * 0.28).clamp(10.0, 13.0);
 
-  @override
-  void initState() {
-    super.initState();
-    _loadSelectedAvatar();
-  }
-
-  Future<void> _loadSelectedAvatar() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _selectedAvatarIdx = prefs.getInt(_avatarKey) ?? 0;
-    });
-  }
-
-  Future<void> _saveSelectedAvatar(int index) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_avatarKey, index);
-    setState(() {
-      _selectedAvatarIdx = index;
-    });
-  }
-
-  void _showAvatarPicker() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20),
-          child: SolariumGlassContainer(
-            padding: const EdgeInsets.all(24),
-            borderRadius: 28,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+    return Tooltip(
+      message: context.l10n.profileTitle,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const ProfileScreen()),
+              );
+            },
+            customBorder: const CircleBorder(),
+            child: Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.expand,
               children: [
-                Text(
-                  'اختر صورتك الرمزية',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.white : Colors.black87,
-                  ),
+                MeeqafAvatarPreview(
+                  avatarIndex: profile.avatarIndex,
+                  customAvatarBase64: profile.customAvatarBase64,
+                  size: size,
+                  borderColor: isDark
+                      ? SiyaqColors.accentGold.withOpacity(0.6)
+                      : const Color(0xFFCBD5E1),
+                  borderWidth: 1.5,
                 ),
-                const SizedBox(height: 24),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 5,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                  ),
-                  itemCount: _avatars.length,
-                  itemBuilder: (context, index) {
-                    final avatar = _avatars[index];
-                    final isSelected = index == _selectedAvatarIdx;
-                    return GestureDetector(
-                      onTap: () {
-                        _saveSelectedAvatar(index);
-                        Navigator.of(context).pop();
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: isSelected
-                              ? Border.all(
-                                  color: isDark ? Colors.cyanAccent : SiyaqColors.accentGold,
-                                  width: 3,
-                                )
-                              : null,
-                          gradient: LinearGradient(
-                            colors: List<Color>.from(avatar['colors']),
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                        ),
-                        child: Center(
-                          child: Text(
-                            avatar['icon'],
-                            style: const TextStyle(fontSize: 24),
-                          ),
-                        ),
+                PositionedDirectional(
+                  bottom: -1,
+                  end: -1,
+                  child: Container(
+                    width: dotSize,
+                    height: dotSize,
+                    decoration: BoxDecoration(
+                      color: dotColor,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: isDark ? const Color(0xFF0F172A) : Colors.white,
+                        width: 1.8,
                       ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(
-                    'إلغاء',
-                    style: TextStyle(
-                      color: isDark ? Colors.white60 : Colors.black54,
                     ),
                   ),
                 ),
               ],
             ),
-          ),
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final avatar = _avatars[_selectedAvatarIdx];
-    return GestureDetector(
-      onTap: _showAvatarPicker,
-      child: Container(
-        width: widget.size,
-        height: widget.size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.1),
-              blurRadius: 8,
-              offset: const Offset(0, 4),
-            )
-          ],
-          gradient: LinearGradient(
-            colors: List<Color>.from(avatar['colors']),
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            avatar['icon'],
-            style: TextStyle(fontSize: widget.size * 0.5),
           ),
         ),
       ),

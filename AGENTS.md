@@ -4,12 +4,18 @@
 - Apply and verify edits on the local web preview (`http://localhost:8080`) first; do **not** bump the app version, build an APK, or publish a new OTA release for every small tweak.
 - Only publish a new version (bumping `version` + `build_number`) after ~5 small changes accumulate, when shipping a major impactful feature, or when explicitly requested by the user.
 
-## User-Facing Release Notes & Changelog
-- In `version.json` and `web/version.json`, write `release_notes` and `changelog` entries strictly in concise, plain end-user Arabic — never include file names, class/method names, or technical jargon.
-- Always prepend each new release to the `changelog` array (newest first) so users who skipped multiple updates automatically see all missed changes.
+## Smart QA & Verification Policy
+- **Major Releases (e.g. `v2.0.0`, major new modules, UI overhauls):** Run a full comprehensive QA pass covering static analysis (`flutter analyze`), all unit/widget tests (`flutter test`), live E2E browser testing across desktop & narrow mobile viewports, and verification of **BOTH Dark Mode AND Light Mode** in **BOTH Arabic (RTL) AND English (LTR)** — top priority is zero invisible/low-contrast text over glass surfaces and zero viewport overflow.
+- **Regular / Incremental Updates:** Test **only** the modified flows, added UI/features, and directly connected screens/providers plus relevant tests & `flutter analyze`, avoiding redundant token spend on unaffected parts.
+
+## Release History, Tours & Changelog Sync
+- Every published release entry MUST exist in `lib/features/tours/app_release_registry.dart` matching `pubspec.yaml`'s `version`, with plain end-user AR & EN summaries and interactive visual `TourStep`s whenever visible UI changed.
+- In `version.json`, `web/version.json`, and `AppReleaseRegistry`, write release notes strictly in concise, plain end-user language — never include file names, class/method/variable names, JSON field names, or technical jargon.
+- Always keep releases ordered properly (chronological oldest -> newest in `AppReleaseRegistry`, newest -> oldest in `version.json` `changelog`) so users who skipped multiple updates get seamless chronological tours and cumulative What's New notes.
 - Keep Git commits technical as usual; on GitHub Releases, present user-friendly highlights first and keep any technical notes in a separate optional `<details>` section.
 
-## Windows Build & OTA Release Guardrails
+## Privacy & Windows Build / OTA Guardrails
+- Keep all AI provider API keys and custom endpoints strictly device-local; NEVER include them in cloud sync payloads or `firestore.rules`.
 - Always run `flutter` / Gradle commands from the ASCII directory junction `C:\meeqaf` (Dart AOT and Gradle fail on Arabic paths on Windows).
 - Keep Android `applicationId` (`com.siyaq.siyaq`) and the GitHub repository slug (`siyaq`) unchanged so in-place OTA updates continue working without losing user data.
 - Atomic release order: push code -> create draft GitHub Release -> upload `Meeqaf-release.apk` (using forward slashes in `curl.exe`) -> publish release (`draft: false`) -> update and push `version.json` & `web/version.json`.

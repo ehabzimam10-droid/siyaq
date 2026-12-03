@@ -1,4 +1,5 @@
-﻿import 'dart:ui';
+﻿import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 
@@ -39,7 +40,6 @@ class SiyaqToast {
         accentColor = Colors.redAccent;
         break;
       case SiyaqToastType.info:
-      default:
         icon = customIcon ?? Icons.info_outline_rounded;
         accentColor = Colors.cyanAccent;
         break;
@@ -90,6 +90,7 @@ class _TopToastWidgetState extends State<_TopToastWidget>
   late AnimationController _controller;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+  Timer? _dismissTimer;
 
   @override
   void initState() {
@@ -115,10 +116,10 @@ class _TopToastWidgetState extends State<_TopToastWidget>
     _controller.forward();
 
     // إخفاء تلقائي بعد 3 ثواني
-    Future.delayed(widget.duration, () {
+    _dismissTimer = Timer(widget.duration, () {
       if (mounted) {
         _controller.reverse().then((_) {
-          widget.onDismiss();
+          if (mounted) widget.onDismiss();
         });
       }
     });
@@ -126,6 +127,7 @@ class _TopToastWidgetState extends State<_TopToastWidget>
 
   @override
   void dispose() {
+    _dismissTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }

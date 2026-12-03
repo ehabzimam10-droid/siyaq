@@ -1,0 +1,472 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Meeqaf / ميقاف)
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID)
+// Fields:
+//   - uid: string (optional, must equal userId if present; immutable)
+//   - displayName: string (required, 0..80 chars)
+//   - email: string | null (optional, valid email <= 320 chars or null)
+//   - avatarIndex: int (required, 0..49)
+//   - customAvatarBase64: string | null (optional, <= 120000 chars or null)
+//   - bio: string | null (optional, <= 160 chars or null)
+//   - settings: map | null (optional, non-secret preferences only; MUST NOT contain
+//     geminiApiKey, openaiApiKey, apiKeys, or customEndpoints)
+//   - tourState: map | null (optional, onboardingSeen bool, lastSeenVersion string <= 32, completedTours list <= 50)
+//   - createdAt: timestamp | string (optional, ISO 8601 <= 64 chars; immutable)
+//   - updatedAt: timestamp | string (required, ISO 8601 <= 64 chars)
+//   - schemaVersion: int (required, 1..100)
+//   - lastSyncAt: timestamp | string | null (optional, ISO 8601 <= 64 chars or null)
+//   - lastSyncDevice: string | null (optional, <= 100 chars or null)
+//
+// Subcollection: users/{userId}/schedules
+// Document ID: {docId} (1..128 chars)
+// Supports:
+//   (A) Individual TaskItem document:
+//       - uid: string (required, == userId, immutable)
+//       - id: string (required, 1..128 chars)
+//       - title: string (required, 1..200 chars)
+//       - description: string (optional, 0..2000 chars)
+//       - startTime: timestamp | string (required, ISO 8601 <= 64 chars)
+//       - endTime: timestamp | string (required, ISO 8601 <= 64 chars)
+//       - taskType: string (required, in ['single_date', 'weekly_routine', 'template', 'ramadan', 'special_day'])
+//       - weekday: int | null (optional, 1..7 or null)
+//       - templateId: string | null (optional, <= 128 chars or null)
+//       - isSleepTime: bool (required)
+//       - prayerReaction: string (required, in ['shift', 'pause', 'cancel'])
+//       - isFlexible: bool (required)
+//       - isCompleted: bool (required)
+//       - priority: int (required, 0..10)
+//       - isContinuation: bool (required)
+//       - originalTaskId: string | null (optional, <= 128 chars or null)
+//       - createdAt: timestamp | string (optional, immutable)
+//       - updatedAt: timestamp | string (optional)
+//       - schemaVersion: int (optional, 1..100)
+//   (B) Individual ScheduleTemplate document:
+//       - uid: string (required, == userId, immutable)
+//       - id: string (required, 1..128 chars)
+//       - name: string (required, 1..120 chars)
+//       - type: string (required, in ['ramadan', 'custom_date_range', 'weekly', 'template'])
+//       - startDate: timestamp | string | null (optional)
+//       - endDate: timestamp | string | null (optional)
+//       - createdAt: timestamp | string (optional, immutable)
+//       - updatedAt: timestamp | string (optional)
+//       - schemaVersion: int (optional, 1..100)
+//   (C) Schedule chunk document (same schema as sync_chunks below)
+//
+// Subcollection: users/{userId}/sync_chunks
+// Document ID: {chunkId} (1..128 chars)
+// Fields:
+//   - uid: string (required, == userId, immutable)
+//   - chunkType: string (required, in ['tasks', 'routines', 'templates', 'single_date', 'weekly_routine', 'ramadan', 'special_day', 'schedule'])
+//   - chunkIndex: int (optional, 0..1000)
+//   - totalChunks: int (optional, 1..1000)
+//   - items: list (optional, <= 500 items)
+//   - payload: string (optional, <= 250000 chars)
+//   - checksum: string | null (optional, <= 128 chars)
+//   - createdAt: timestamp | string (optional, immutable)
+//   - updatedAt: timestamp | string (required)
+//   - schemaVersion: int (required, 1..100)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Default Deny Rule
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated (email_verified NOT required)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if authenticated user owns the path's userId
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if user is owner based on existing document's uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify uid field matches the authenticated user on create (if present)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        !('uid' in resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Ensure createdAt is immutable once set
+    function createdAtUnchanged() {
+      return !('createdAt' in resource.data) ||
+        ('createdAt' in request.resource.data &&
+         request.resource.data.createdAt == resource.data.createdAt);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 320 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate ISO 8601 date-time string format (YYYY-MM-DDTHH:MM:SS...)
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() <= 64 &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*$");
+    }
+
+    // Validate timestamp or ISO 8601 date string
+    function isValidTimestampOrDateString(val) {
+      return val is timestamp || isValidDateString(val);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate user settings map (explicitly blocks API keys & endpoints)
+    function isValidUserSettings(settings) {
+      let forbiddenSecretKeys = [
+        'geminiApiKey',
+        'openaiApiKey',
+        'apiKeys',
+        'customEndpoints'
+      ];
+      let allowedSettingsKeys = [
+        'activeAiProvider',
+        'providerModels',
+        'prayerConfigs',
+        'isRamadanModeEnabled',
+        'themeMode',
+        'calculationMethod',
+        'confirmDeleteTasks',
+        'locale',
+        'languageCode',
+        'autoShowWhatsNew',
+        'notificationsEnabled',
+        'prayerNotificationsEnabled'
+      ];
+      return settings is map &&
+        !settings.keys().hasAny(forbiddenSecretKeys) &&
+        settings.keys().hasOnly(allowedSettingsKeys) &&
+        settings.keys().size() <= 15 &&
+        (!('activeAiProvider' in settings) ||
+          (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
+        (!('providerModels' in settings) ||
+          (settings.providerModels is map && settings.providerModels.keys().size() <= 20)) &&
+        (!('prayerConfigs' in settings) ||
+          (settings.prayerConfigs is map && settings.prayerConfigs.keys().size() <= 10)) &&
+        (!('isRamadanModeEnabled' in settings) ||
+          settings.isRamadanModeEnabled is bool) &&
+        (!('themeMode' in settings) ||
+          settings.themeMode in ['system', 'light', 'dark']) &&
+        (!('calculationMethod' in settings) ||
+          (settings.calculationMethod is string && settings.calculationMethod.size() <= 50)) &&
+        (!('confirmDeleteTasks' in settings) ||
+          settings.confirmDeleteTasks is bool) &&
+        (!('locale' in settings) ||
+          (settings.locale is string && settings.locale.size() <= 16)) &&
+        (!('languageCode' in settings) ||
+          (settings.languageCode is string && settings.languageCode.size() <= 16)) &&
+        (!('autoShowWhatsNew' in settings) ||
+          settings.autoShowWhatsNew is bool) &&
+        (!('notificationsEnabled' in settings) ||
+          settings.notificationsEnabled is bool) &&
+        (!('prayerNotificationsEnabled' in settings) ||
+          settings.prayerNotificationsEnabled is bool);
+    }
+
+    // Validate tour/onboarding state map
+    function isValidTourState(tourState) {
+      let allowedTourKeys = [
+        'onboardingSeen',
+        'lastSeenVersion',
+        'completedTours'
+      ];
+      return tourState is map &&
+        tourState.keys().hasOnly(allowedTourKeys) &&
+        (!('onboardingSeen' in tourState) || tourState.onboardingSeen is bool) &&
+        (!('lastSeenVersion' in tourState) || tourState.lastSeenVersion == null ||
+          (tourState.lastSeenVersion is string && tourState.lastSeenVersion.size() <= 32)) &&
+        (!('completedTours' in tourState) ||
+          (tourState.completedTours is list && tourState.completedTours.size() <= 50));
+    }
+
+    // Validate /users/{userId} profile & sync metadata document
+    function isValidUserProfile(data, userId) {
+      let allowedFields = [
+        'uid',
+        'displayName',
+        'email',
+        'avatarIndex',
+        'customAvatarBase64',
+        'bio',
+        'settings',
+        'tourState',
+        'createdAt',
+        'updatedAt',
+        'schemaVersion',
+        'lastSyncAt',
+        'lastSyncDevice'
+      ];
+      let requiredFields = [
+        'displayName',
+        'avatarIndex',
+        'updatedAt',
+        'schemaVersion'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
+        data.avatarIndex is int && data.avatarIndex >= 0 && data.avatarIndex <= 49 &&
+        (!('customAvatarBase64' in data) || data.customAvatarBase64 == null ||
+          (data.customAvatarBase64 is string && data.customAvatarBase64.size() <= 120000)) &&
+        (!('bio' in data) || data.bio == null ||
+          (data.bio is string && data.bio.size() <= 160)) &&
+        (!('settings' in data) || data.settings == null || isValidUserSettings(data.settings)) &&
+        (!('tourState' in data) || data.tourState == null || isValidTourState(data.tourState)) &&
+        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+        isValidTimestampOrDateString(data.updatedAt) &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+        (!('lastSyncAt' in data) || data.lastSyncAt == null || isValidTimestampOrDateString(data.lastSyncAt)) &&
+        (!('lastSyncDevice' in data) || data.lastSyncDevice == null ||
+          (data.lastSyncDevice is string && data.lastSyncDevice.size() <= 100));
+    }
+
+    // Validate TaskItem document inside schedules/{docId}
+    function isValidTaskDocument(data, userId) {
+      let allowedFields = [
+        'uid',
+        'id',
+        'title',
+        'description',
+        'startTime',
+        'endTime',
+        'taskType',
+        'weekday',
+        'templateId',
+        'isSleepTime',
+        'prayerReaction',
+        'isFlexible',
+        'isCompleted',
+        'priority',
+        'isContinuation',
+        'originalTaskId',
+        'createdAt',
+        'updatedAt',
+        'schemaVersion'
+      ];
+      let requiredFields = [
+        'uid',
+        'id',
+        'title',
+        'startTime',
+        'endTime',
+        'taskType',
+        'isSleepTime',
+        'prayerReaction',
+        'isFlexible',
+        'isCompleted',
+        'priority',
+        'isContinuation'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.uid is string && data.uid == userId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        isValidTimestampOrDateString(data.startTime) &&
+        isValidTimestampOrDateString(data.endTime) &&
+        data.taskType in ['single_date', 'weekly_routine', 'template', 'ramadan', 'special_day'] &&
+        (!('weekday' in data) || data.weekday == null ||
+          (data.weekday is int && data.weekday >= 1 && data.weekday <= 7)) &&
+        (!('templateId' in data) || data.templateId == null ||
+          (data.templateId is string && data.templateId.size() <= 128)) &&
+        data.isSleepTime is bool &&
+        data.prayerReaction in ['shift', 'pause', 'cancel'] &&
+        data.isFlexible is bool &&
+        data.isCompleted is bool &&
+        data.priority is int && data.priority >= 0 && data.priority <= 10 &&
+        data.isContinuation is bool &&
+        (!('originalTaskId' in data) || data.originalTaskId == null ||
+          (data.originalTaskId is string && data.originalTaskId.size() <= 128)) &&
+        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+        (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
+        (!('schemaVersion' in data) ||
+          (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
+    }
+
+    // Validate ScheduleTemplate document inside schedules/{docId}
+    function isValidTemplateDocument(data, userId) {
+      let allowedFields = [
+        'uid',
+        'id',
+        'name',
+        'type',
+        'startDate',
+        'endDate',
+        'createdAt',
+        'updatedAt',
+        'schemaVersion'
+      ];
+      let requiredFields = [
+        'uid',
+        'id',
+        'name',
+        'type'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.uid is string && data.uid == userId &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.type in ['ramadan', 'custom_date_range', 'weekly', 'template'] &&
+        (!('startDate' in data) || data.startDate == null || isValidTimestampOrDateString(data.startDate)) &&
+        (!('endDate' in data) || data.endDate == null || isValidTimestampOrDateString(data.endDate)) &&
+        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+        (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
+        (!('schemaVersion' in data) ||
+          (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
+    }
+
+    // Validate chunked sync document (sync_chunks/{chunkId} or schedules/{docId})
+    function isValidSyncChunk(data, userId) {
+      let allowedFields = [
+        'uid',
+        'chunkType',
+        'chunkIndex',
+        'totalChunks',
+        'items',
+        'payload',
+        'checksum',
+        'createdAt',
+        'updatedAt',
+        'schemaVersion'
+      ];
+      let requiredFields = [
+        'uid',
+        'chunkType',
+        'updatedAt',
+        'schemaVersion'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.uid is string && data.uid == userId &&
+        data.chunkType in [
+          'tasks',
+          'routines',
+          'templates',
+          'single_date',
+          'weekly_routine',
+          'ramadan',
+          'special_day',
+          'schedule'
+        ] &&
+        (!('chunkIndex' in data) ||
+          (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 1000)) &&
+        (!('totalChunks' in data) ||
+          (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 1000)) &&
+        (('items' in data) || ('payload' in data)) &&
+        (!('items' in data) || (data.items is list && data.items.size() <= 500)) &&
+        (!('payload' in data) || (data.payload is string && data.payload.size() <= 250000)) &&
+        (!('checksum' in data) || data.checksum == null ||
+          (data.checksum is string && data.checksum.size() <= 128)) &&
+        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+        isValidTimestampOrDateString(data.updatedAt) &&
+        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100;
+    }
+
+    // Validate /users/{userId}/schedules/{docId} (task, template, or schedule chunk)
+    function isValidScheduleDoc(data, userId) {
+      return isValidTaskDocument(data, userId) ||
+        isValidTemplateDocument(data, userId) ||
+        isValidSyncChunk(data, userId);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        userId.size() <= 128 &&
+        uidUnchanged() &&
+        isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId) &&
+        uidNotModified() &&
+        createdAtUnchanged() &&
+        isValidUserProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId);
+
+      // Owner-only schedules subcollection (tasks, routines, templates, or chunks)
+      match /schedules/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          docId.size() >= 1 && docId.size() <= 128 &&
+          uidUnchanged() &&
+          isValidScheduleDoc(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          docId.size() >= 1 && docId.size() <= 128 &&
+          uidNotModified() &&
+          createdAtUnchanged() &&
+          isValidScheduleDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      // Owner-only sync_chunks subcollection (chunked tasks, routines, and templates)
+      match /sync_chunks/{chunkId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          chunkId.size() >= 1 && chunkId.size() <= 128 &&
+          uidUnchanged() &&
+          isValidSyncChunk(request.resource.data, userId);
+        allow update: if isOwner(userId) &&
+          chunkId.size() >= 1 && chunkId.size() <= 128 &&
+          uidNotModified() &&
+          createdAtUnchanged() &&
+          isValidSyncChunk(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

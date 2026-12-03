@@ -2,12 +2,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/floating_bottom_bar.dart';
 import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/fluid_theme_transition.dart';
 import '../../../core/widgets/liquid_orb_fab.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../auth/services/cloud_sync_service.dart';
 import '../../dashboard/screens/dashboard_screen.dart';
 import '../../calendar/screens/calendar_screen.dart';
 import '../../assistant/screens/assistant_screen.dart';
@@ -15,6 +17,8 @@ import '../../settings/screens/settings_screen.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../dashboard/widgets/task_addition_sheet.dart';
+import '../../tours/tour_controller.dart';
+import '../../tours/tour_models.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   final int initialIndex;
@@ -37,10 +41,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     _currentIndex = widget.initialIndex;
     _restoreActiveTab();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        AppUpdateService.checkForUpdate(context);
-      }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await AppUpdateService.checkForUpdate(context);
+      if (!mounted) return;
+      final settings = ref.read(settingsProvider);
+      await TourController.checkStartupExperiences(
+        context,
+        getCurrentTab: () => _currentIndex,
+        onSelectTab: _onTabChanged,
+        autoShowWhatsNew: settings.autoShowWhatsNew,
+        onTourStateChanged: () {
+          if (mounted) {
+            ref.read(cloudSyncProvider.notifier).pushNow();
+          }
+        },
+      );
     });
   }
 
@@ -126,36 +142,41 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       case 2:
         return AssistantScreen(scrollController: _scrollControllers[2]);
       case 3:
-        return SettingsScreen(scrollController: _scrollControllers[3]);
+        return SettingsScreen(
+          scrollController: _scrollControllers[3],
+          getCurrentTab: () => _currentIndex,
+          onSelectTab: _onTabChanged,
+        );
       default:
         return DashboardScreen(scrollController: _scrollControllers[0]);
     }
   }
 
-  Widget _buildAppBarTitle() {
+  Widget _buildAppBarTitle(BuildContext context) {
+    final l10n = context.l10n;
     switch (_currentIndex) {
       case 0:
-        return const Text(
-          'ميقاف • اليومي',
-          style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
+        return Text(
+          l10n.appBarDaily,
+          style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
         );
       case 1:
-        return const Text(
-          'تقويم ميقاف',
-          style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
+        return Text(
+          l10n.appBarCalendar,
+          style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
         );
       case 2:
-        return const Text(
-          'ميقاف AI',
-          style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
+        return Text(
+          l10n.appBarAssistant,
+          style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
         );
       case 3:
-        return const Text(
-          'الإعدادات',
-          style: TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
+        return Text(
+          l10n.appBarSettings,
+          style: const TextStyle(fontFamily: 'Outfit', fontWeight: FontWeight.bold),
         );
       default:
-        return const Text('ميقاف');
+        return Text(l10n.appBarDefault);
     }
   }
 
@@ -201,7 +222,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     left: 0,
                     right: 0,
                     child: FloatingAppBar(
-                      title: _buildAppBarTitle(),
+                      title: _buildAppBarTitle(context),
                       scrollController: _scrollControllers[_currentIndex],
                     ),
                   ),
@@ -220,7 +241,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           child: ValueListenableBuilder<bool>(
                             valueListenable: _isFabDraggingNotifier,
                             builder: (context, isDragging, _) {
-                              return LiquidDraggableFab(
+                              return TourTarget(
+                                id: TourTargetId.calendarFab,
+                                child: LiquidDraggableFab(
                                 key: const PageStorageKey('liquid_fab'),
                                 initialDate: selectedDate,
                                 fabSize: fabSize,
@@ -270,6 +293,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 onTap: () {
                                   _openTaskSheet(context, selectedDate);
                                 },
+                                ),
                               );
                             },
                           ),
@@ -283,10 +307,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           bottomNavigationBar: FloatingBottomBar(
             selectedIndex: _currentIndex,
             items: [
-              FloatingBottomBarItem(icon: Icons.grid_view_rounded, label: 'الرئيسية'),
-              FloatingBottomBarItem(icon: Icons.calendar_month_rounded, label: 'التقويم'),
-              FloatingBottomBarItem(icon: Icons.assistant_rounded, label: 'المساعد'),
-              FloatingBottomBarItem(icon: Icons.settings_rounded, label: 'الإعدادات'),
+              FloatingBottomBarItem(
+                icon: Icons.grid_view_rounded,
+                label: context.l10n.navDashboard,
+                tourTargetId: TourTargetId.bottomNavDashboard,
+              ),
+              FloatingBottomBarItem(
+                icon: Icons.calendar_month_rounded,
+                label: context.l10n.navCalendar,
+                tourTargetId: TourTargetId.bottomNavCalendar,
+              ),
+              FloatingBottomBarItem(
+                icon: Icons.assistant_rounded,
+                label: context.l10n.navAssistant,
+                tourTargetId: TourTargetId.bottomNavAssistant,
+              ),
+              FloatingBottomBarItem(
+                icon: Icons.settings_rounded,
+                label: context.l10n.navSettings,
+                tourTargetId: TourTargetId.bottomNavSettings,
+              ),
             ],
             onTap: _onTabChanged,
           ),

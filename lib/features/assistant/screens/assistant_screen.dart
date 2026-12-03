@@ -2,12 +2,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../../tours/tour_models.dart';
 import '../services/ai_service.dart';
 
 class AssistantScreen extends ConsumerStatefulWidget {
@@ -23,15 +25,23 @@ class AssistantScreen extends ConsumerStatefulWidget {
 }
 
 class _AssistantScreenState extends ConsumerState<AssistantScreen> {
-  final List<Map<String, String>> _messages = [
-    {
-      'role': 'model',
-      'message': 'أهلاً بك! أنا مساعدك الذكي ميقاف AI. كيف يمكنني مساعدتك في تخطيط وجدولة يومك بما يتناسب مع صلواتك اليوم؟ يمكنك إخباري بجدولك المعتاد وسأقوم بتعديله لك تلقائياً.'
-    }
-  ];
+  final List<Map<String, String>> _messages = [];
+  bool _initializedWelcome = false;
   
   final _textController = TextEditingController();
   bool _isTyping = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedWelcome) {
+      _initializedWelcome = true;
+      _messages.add({
+        'role': 'model',
+        'message': context.l10n.assistantWelcome,
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -61,7 +71,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
       setState(() {
         _messages.add({
           'role': 'model',
-          'message': 'عذراً، يجب تحميل أوقات الصلاة أولاً للتاريخ المحدد ليتمكن المساعد من تعديل الجدول.'
+          'message': context.l10n.assistantLoadPrayerFirst,
         });
         _isTyping = false;
       });
@@ -86,6 +96,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
       prayers: prayers,
       currentTasks: currentTasks,
       prayerConfigs: settings.prayerConfigs,
+      isArabic: settings.languageCode != 'en',
     );
 
     setState(() {
@@ -150,7 +161,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
 
             SiyaqToast.show(
               context,
-              'تمت إضافة مهمة "$title" بنجاح وتعديلها تلقائياً مع الصلاة! ✨',
+              context.l10n.assistantTaskAddedToast(title),
               type: SiyaqToastType.success,
             );
           } else if (command == 'delete_task') {
@@ -167,7 +178,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
               ref.read(scheduleProvider.notifier).deleteTask(taskToDelete.id);
               SiyaqToast.show(
                 context,
-                'تم حذف مهمة "$title" بنجاح.',
+                context.l10n.assistantTaskDeletedToast(title),
                 type: SiyaqToastType.info,
               );
             }
@@ -257,56 +268,59 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
             // صندوق الكتابة
             Padding(
               padding: const EdgeInsets.only(left: 20, right: 20, bottom: 105),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SolariumGlassContainer(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                      borderRadius: 24,
-                      child: TextField(
-                        controller: _textController,
-                        style: TextStyle(
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
-                          fontSize: 14,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'اطلب من ميقاف تنظيم يومك...',
-                          hintStyle: TextStyle(
-                            color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+              child: TourTarget(
+                id: TourTargetId.assistantInput,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SolariumGlassContainer(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                        borderRadius: 24,
+                        child: TextField(
+                          controller: _textController,
+                          style: TextStyle(
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
                             fontSize: 14,
                           ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          fillColor: Colors.transparent,
-                          filled: false,
-                        ),
-                        onSubmitted: (_) => _sendMessage(),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // زر الإرسال المتوهج
-                  InkWell(
-                    onTap: _sendMessage,
-                    borderRadius: BorderRadius.circular(24),
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: SiyaqColors.accentGoldGlow.withOpacity(isDark ? 0.35 : 0.2),
-                            blurRadius: 15,
-                            spreadRadius: 2,
+                          decoration: InputDecoration(
+                            hintText: context.l10n.assistantInputHint,
+                            hintStyle: TextStyle(
+                              color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+                              fontSize: 14,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            fillColor: Colors.transparent,
+                            filled: false,
                           ),
-                        ],
+                          onSubmitted: (_) => _sendMessage(),
+                        ),
                       ),
-                      child: const Icon(Icons.send_rounded, color: Colors.white, size: 22),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    // زر الإرسال المتوهج
+                    InkWell(
+                      onTap: _sendMessage,
+                      borderRadius: BorderRadius.circular(24),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: SiyaqColors.accentGoldGlow.withOpacity(isDark ? 0.35 : 0.2),
+                              blurRadius: 15,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(Icons.send_rounded, color: Colors.white, size: 22),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],

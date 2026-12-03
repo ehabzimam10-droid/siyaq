@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
-import '../../../core/widgets/floating_app_bar.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/clone_conflict_dialog.dart';
 import '../../dashboard/providers/schedule_provider.dart';
@@ -80,9 +81,32 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
     );
   }
 
+  String _weekdayLabel(BuildContext context, int weekday) {
+    final l10n = context.l10n;
+    switch (weekday) {
+      case 1:
+        return l10n.dayMonday;
+      case 2:
+        return l10n.dayTuesday;
+      case 3:
+        return l10n.dayWednesday;
+      case 4:
+        return l10n.dayThursday;
+      case 5:
+        return l10n.dayFriday;
+      case 6:
+        return l10n.daySaturday;
+      case 7:
+      default:
+        return l10n.daySunday;
+    }
+  }
+
   void _showCopyScheduleDialog(int targetWeekday) {
     int sourceWeekday = _days.firstWhere((d) => d['value'] != targetWeekday)['value'];
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
+    final isAr = context.isArabic;
 
     showDialog(
       context: context,
@@ -92,26 +116,22 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
             return AlertDialog(
               backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-              title: const Text('نسخ جدول من يوم آخر', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+              title: Text(l10n.weeklyCopyDialogTitle, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('اختر اليوم الذي تريد استيراد ونسخ مهامه إلى هذا اليوم:'),
+                  Text(l10n.weeklyCopyDialogDesc),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
+                  SolariumGlassDropdown<int>(
                     value: sourceWeekday,
-                    dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    style: TextStyle(color: isDark ? Colors.white : Colors.black87),
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    ),
-                    items: _days.where((d) => d['value'] != targetWeekday).map((d) => DropdownMenuItem<int>(
-                      value: d['value'] as int,
-                      child: Text(d['name'] as String),
-                    )).toList(),
+                    items: _days
+                        .where((d) => d['value'] != targetWeekday)
+                        .map((d) => SolariumDropdownItem<int>(
+                              value: d['value'] as int,
+                              label: _weekdayLabel(context, d['value'] as int),
+                            ))
+                        .toList(),
                     onChanged: (val) {
                       if (val != null) {
                         setDialogState(() {
@@ -125,7 +145,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('إلغاء'),
+                  child: Text(l10n.cancelAction),
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {
@@ -134,7 +154,9 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                     if (sourceTasks.isEmpty) {
                       SiyaqToast.show(
                         context,
-                        'اليوم المختار لا يحتوي على أي مهام روتينية لنسخها',
+                        isAr
+                            ? 'اليوم المختار لا يحتوي على أي مهام روتينية لنسخها'
+                            : 'Selected day has no routine tasks to copy',
                         type: SiyaqToastType.warning,
                       );
                       return;
@@ -155,7 +177,9 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                       Navigator.of(dialogCtx).pop();
                       SiyaqToast.show(
                         context,
-                        'جميع مهام هذا اليوم متطابقة وموجودة بالفعل ولا توجد مهام جديدة لنسخها',
+                        isAr
+                            ? 'جميع مهام هذا اليوم متطابقة وموجودة بالفعل ولا توجد مهام جديدة لنسخها'
+                            : 'All tasks from that day already match this schedule',
                         type: SiyaqToastType.info,
                       );
                       return;
@@ -181,15 +205,15 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                       );
 
                       if (mode == 'replace') {
-                        SiyaqToast.show(context, 'تم استبدال الجدول بالكامل واستيراد $count مهام! ✨', type: SiyaqToastType.success);
+                        SiyaqToast.show(context, isAr ? 'تم استبدال الجدول بالكامل واستيراد $count مهام! ✨' : 'Schedule replaced with $count tasks! ✨', type: SiyaqToastType.success);
                       } else if (mode == 'skip_conflicts') {
                         if (count > 0) {
-                          SiyaqToast.show(context, 'تم استيراد $count مهام غير متعارضة بنجاح! ✨', type: SiyaqToastType.success);
+                          SiyaqToast.show(context, isAr ? 'تم استيراد $count مهام غير متعارضة بنجاح! ✨' : 'Imported $count non-conflicting tasks! ✨', type: SiyaqToastType.success);
                         } else {
-                          SiyaqToast.show(context, 'تم تخطي جميع المهام لتعارضها مع أوقات الجدول الحالي', type: SiyaqToastType.warning);
+                          SiyaqToast.show(context, isAr ? 'تم تخطي جميع المهام لتعارضها مع أوقات الجدول الحالي' : 'All tasks skipped due to conflicts', type: SiyaqToastType.warning);
                         }
                       } else {
-                        SiyaqToast.show(context, 'تم دمج واستيراد $count مهام بنجاح! ✨', type: SiyaqToastType.success);
+                        SiyaqToast.show(context, isAr ? 'تم دمج واستيراد $count مهام بنجاح! ✨' : 'Merged $count tasks! ✨', type: SiyaqToastType.success);
                       }
                     } else {
                       final count = await scheduleNotifier.executeCloneTasks(
@@ -199,11 +223,11 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                         targetWeekday: targetWeekday,
                         mode: 'add_all',
                       );
-                      SiyaqToast.show(context, 'تم استيراد $count مهام بنجاح! 📌', type: SiyaqToastType.success);
+                      SiyaqToast.show(context, isAr ? 'تم استيراد $count مهام بنجاح! 📌' : 'Imported $count tasks! 📌', type: SiyaqToastType.success);
                     }
                   },
                   icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: const Text('استيراد ونسخ'),
+                  label: Text(l10n.weeklyImportConfirm),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: SiyaqColors.accentGold,
                     foregroundColor: Colors.white,
@@ -252,9 +276,9 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                     Expanded(
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
+                        alignment: AlignmentDirectional.centerStart,
                         child: Text(
-                          'الجدول الأسبوعي الثابت',
+                          context.l10n.weeklyTitle,
                           style: TextStyle(
                             fontSize: 18, 
                             fontWeight: FontWeight.bold,
@@ -267,7 +291,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                     MediaQuery.of(context).size.width < 450
                         ? IconButton(
                             icon: const Icon(Icons.file_download_outlined, size: 20),
-                            tooltip: 'استيراد جدول يوم آخر',
+                            tooltip: context.l10n.weeklyImportBtn,
                             style: IconButton.styleFrom(
                               backgroundColor: isDark ? SiyaqColors.accentGold.withOpacity(0.2) : const Color(0xFFFEF3C7),
                               foregroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFF92400E),
@@ -279,7 +303,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                         : ElevatedButton.icon(
                             onPressed: () => _showCopyScheduleDialog(_days[_tabController.index]['value']),
                             icon: const Icon(Icons.file_download_outlined, size: 18),
-                            label: const Text('استيراد يوم آخر'),
+                            label: Text(context.l10n.weeklyImportBtn),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: isDark ? SiyaqColors.accentGold.withOpacity(0.2) : const Color(0xFFFEF3C7),
                               foregroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFF92400E),
@@ -299,7 +323,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                 indicatorColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
                 labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
                 unselectedLabelColor: isDark ? Colors.white38 : const Color(0xFF64748B),
-                tabs: _days.map((day) => Tab(text: day['name'])).toList(),
+                tabs: _days.map((day) => Tab(text: _weekdayLabel(context, day['value'] as int))).toList(),
               ),
 
               // محتوى التبويبات
@@ -340,7 +364,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
             ),
             const SizedBox(height: 16),
             Text(
-              'لا توجد مهام روتينية مضافة لهذا اليوم.\nالأوقات غير المحددة تعتبر تلقائياً "وقت فراغ".',
+              context.l10n.weeklyEmptyMsg,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: isDark ? Colors.grey : const Color(0xFF64748B),
@@ -352,7 +376,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
             ElevatedButton.icon(
               onPressed: () => _openAddTaskForDay(weekday),
               icon: const Icon(Icons.add_rounded),
-              label: const Text('إضافة مهمة روتينية'),
+              label: Text(context.l10n.weeklyAddRoutineBtn),
               style: ElevatedButton.styleFrom(
                 backgroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
                 foregroundColor: Colors.white,
@@ -371,7 +395,9 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'المهام الروتينية المجدولة (${tasks.length})',
+              context.isArabic
+                  ? 'المهام الروتينية المجدولة (${tasks.length})'
+                  : 'Scheduled Routines (${tasks.length})',
               style: TextStyle(
                 fontWeight: FontWeight.bold, 
                 fontSize: 15,

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "969368341826",
+    "project_id": "meeqaf-app",
+    "storage_bucket": "meeqaf-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:969368341826:android:5dd32088da8696e39bccdb",
+        "android_client_info": {
+          "package_name": "com.siyaq.siyaq"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "969368341826-ed2ltcsrlbr9439nbo9mm7lljitukvs9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.siyaq.siyaq",
+            "certificate_hash": "5f6df532a7ea84fd7755740c864488c5f6ec8bac"
+          }
+        },
+        {
+          "client_id": "969368341826-ahmbs1lr3om5q3a772mehar9lsjqapiv.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbClpX6tVhMKbZLiFdCRcNamsOQF_95MU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "969368341826-ahmbs1lr3om5q3a772mehar9lsjqapiv.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/siyaq_toast.dart';
-import '../../../core/models/prayer_config.dart';
 import '../../../core/models/prayer_times.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../providers/settings_provider.dart';
@@ -37,16 +38,16 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   };
 
   final List<Map<String, String>> _methods = const [
-    {'id': 'Makkah', 'name': 'أم القرى - مكة المكرمة'},
-    {'id': 'MWL', 'name': 'رابطة العالم الإسلامي (MWL)'},
-    {'id': 'Egyptian', 'name': 'الهيئة العامة المصرية للمساحة'},
-    {'id': 'ISNA', 'name': 'الجمعية الإسلامية لأمريكا الشمالية (ISNA)'},
-    {'id': 'Karachi', 'name': 'جامعة العلوم الإسلامية بكراتشي'},
-    {'id': 'Kuwait', 'name': 'وزارة الأوقاف والشؤون الإسلامية بالكويت'},
-    {'id': 'Qatar', 'name': 'وزارة الأوقاف والشؤون الإسلامية بقطر'},
-    {'id': 'UAE', 'name': 'الهيئة العامة للشؤون الإسلامية والأوقاف بالإمارات'},
-    {'id': 'Singapore', 'name': 'مجلس أوغاما إسلام سنغافورة (MUIS)'},
-    {'id': 'AlAdhanDirect', 'name': 'حساب مباشر دقيق (AlAdhan Direct)'},
+    {'id': 'Makkah', 'nameAr': 'أم القرى - مكة المكرمة', 'nameEn': 'Umm Al-Qura — Makkah'},
+    {'id': 'MWL', 'nameAr': 'رابطة العالم الإسلامي (MWL)', 'nameEn': 'Muslim World League (MWL)'},
+    {'id': 'Egyptian', 'nameAr': 'الهيئة العامة المصرية للمساحة', 'nameEn': 'Egyptian General Authority'},
+    {'id': 'ISNA', 'nameAr': 'الجمعية الإسلامية لأمريكا الشمالية (ISNA)', 'nameEn': 'ISNA (North America)'},
+    {'id': 'Karachi', 'nameAr': 'جامعة العلوم الإسلامية بكراتشي', 'nameEn': 'Univ. of Islamic Sciences, Karachi'},
+    {'id': 'Kuwait', 'nameAr': 'وزارة الأوقاف والشؤون الإسلامية بالكويت', 'nameEn': 'Kuwait Awqaf'},
+    {'id': 'Qatar', 'nameAr': 'وزارة الأوقاف والشؤون الإسلامية بقطر', 'nameEn': 'Qatar Awqaf'},
+    {'id': 'UAE', 'nameAr': 'الهيئة العامة للشؤون الإسلامية والأوقاف بالإمارات', 'nameEn': 'UAE Authority'},
+    {'id': 'Singapore', 'nameAr': 'مجلس أوغاما إسلام سنغافورة (MUIS)', 'nameEn': 'MUIS Singapore'},
+    {'id': 'AlAdhanDirect', 'nameAr': 'حساب مباشر دقيق (AlAdhan Direct)', 'nameEn': 'AlAdhan Direct Precision'},
   ];
 
   @override
@@ -73,13 +74,34 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
     }
   }
 
-  String _formatOffsetLabel(int offsetMinutes) {
+  String _formatOffsetLabel(BuildContext context, int offsetMinutes) {
+    final isAr = context.isArabic;
     if (offsetMinutes < 0) {
-      return '${offsetMinutes.abs()} دقيقة قبل الأذان';
+      return isAr
+          ? '${offsetMinutes.abs()} دقيقة قبل الأذان'
+          : '${offsetMinutes.abs()}m before Adhan';
     } else if (offsetMinutes == 0) {
-      return 'عند الأذان تماماً';
+      return isAr ? 'عند الأذان تماماً' : 'At Adhan time';
     } else {
-      return '$offsetMinutes دقيقة بعد الأذان';
+      return isAr ? '$offsetMinutes دقيقة بعد الأذان' : '${offsetMinutes}m after Adhan';
+    }
+  }
+
+  String _localizedPrayerLabel(BuildContext context, String prayerKey) {
+    final l10n = context.l10n;
+    switch (prayerKey) {
+      case 'Fajr':
+        return l10n.prayerWithName(l10n.prayerFajr);
+      case 'Dhuhr':
+        return l10n.prayerWithName(l10n.prayerDhuhr);
+      case 'Asr':
+        return l10n.prayerWithName(l10n.prayerAsr);
+      case 'Maghrib':
+        return l10n.prayerWithName(l10n.prayerMaghrib);
+      case 'Isha':
+        return l10n.prayerWithName(l10n.prayerIsha);
+      default:
+        return _prayerArabicNames[prayerKey] ?? prayerKey;
     }
   }
 
@@ -87,7 +109,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final settings = ref.watch(settingsProvider);
-    
+    final l10n = context.l10n;
+    final isAr = context.isArabic;
+
     // تطبيع التاريخ لليوم بدون ميكروثواني لتجنب إعادة البناء المتكررة
     final now = DateTime.now();
     final todayNormalized = DateTime(now.year, now.month, now.day);
@@ -100,9 +124,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
       appBar: FloatingAppBar(
         scrollController: _scrollController,
         showBackButton: true,
-        title: const Text(
-          'إعدادات أوقات الصلاة',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        title: Text(
+          l10n.prayerSettingsTitle,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
       ),
       body: Container(
@@ -139,7 +163,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'طريقة حساب أوقات الصلاة',
+                                    l10n.prayerCalcMethodTitle,
                                     style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.bold,
@@ -148,7 +172,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'الجهة المعتمدة لحساب درجات الشفق وزوايا الصلاة في منطقتك',
+                                    l10n.prayerCalcMethodSubtitle,
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
@@ -160,31 +184,20 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                           ],
                         ),
                         const SizedBox(height: 14),
-                        DropdownButtonFormField<String>(
+                        SolariumGlassDropdown<String>(
                           value: settings.calculationMethod,
-                          dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          style: TextStyle(
-                            color: isDark ? Colors.white : Colors.black87,
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                          ),
-                          decoration: InputDecoration(
-                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            filled: true,
-                            fillColor: isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC),
-                          ),
-                          items: _methods.map((m) => DropdownMenuItem<String>(
-                            value: m['id'],
-                            child: Text(m['name']!),
-                          )).toList(),
+                          items: _methods
+                              .map((m) => SolariumDropdownItem<String>(
+                                    value: m['id']!,
+                                    label: isAr ? m['nameAr']! : m['nameEn']!,
+                                  ))
+                              .toList(),
                           onChanged: (val) {
                             if (val != null) {
                               ref.read(settingsProvider.notifier).setCalculationMethod(val);
                               SiyaqToast.show(
                                 context,
-                                'تم تحديث طريقة حساب أوقات الصلاة! 🕌',
+                                l10n.prayerCalcUpdatedToast,
                                 type: SiyaqToastType.success,
                               );
                             }
@@ -196,9 +209,9 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
 
                   // عنوان القسم
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12.0, right: 4.0),
+                    padding: const EdgeInsetsDirectional.only(bottom: 12.0, start: 4.0),
                     child: Text(
-                      'تخصيص فترات وبداية/نهاية كل صلاة:',
+                      l10n.prayerCustomizePeriodsTitle,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
@@ -224,9 +237,10 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
     return Column(
       children: settings.prayerConfigs.values.map((config) {
         final prayerKey = config.prayerName;
-        final arabicName = _prayerArabicNames[prayerKey] ?? 'صلاة $prayerKey';
+        final arabicName = _localizedPrayerLabel(context, prayerKey);
         final icon = _prayerIcons[prayerKey] ?? Icons.mosque_outlined;
         final adhanTime = _getAdhanTimeForPrayer(prayerKey, prayers);
+        final isAr = context.isArabic;
 
         // القيم الحالية
         final startOffset = config.minutesOffsetFromAdhan;
@@ -234,13 +248,19 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
         final totalDuration = config.durationMinutes;
 
         // حساب الأوقات الفعلية المباشرة
-        String timeRangeText = 'المدة المحددة: $totalDuration دقيقة';
+        String timeRangeText = isAr
+            ? 'المدة المحددة: $totalDuration دقيقة'
+            : 'Duration: $totalDuration min';
         String adhanTimeText = '';
         if (adhanTime != null) {
           final actualStart = adhanTime.add(Duration(minutes: startOffset));
           final actualEnd = adhanTime.add(Duration(minutes: endOffset));
-          adhanTimeText = 'الأذان: ${DateFormat('hh:mm a').format(adhanTime)}';
-          timeRangeText = 'من ${DateFormat('hh:mm a').format(actualStart)} إلى ${DateFormat('hh:mm a').format(actualEnd)} (المدة: $totalDuration دقيقة)';
+          adhanTimeText = isAr
+              ? 'الأذان: ${DateFormat('hh:mm a').format(adhanTime)}'
+              : 'Adhan: ${DateFormat('hh:mm a').format(adhanTime)}';
+          timeRangeText = isAr
+              ? 'من ${DateFormat('hh:mm a').format(actualStart)} إلى ${DateFormat('hh:mm a').format(actualEnd)} (المدة: $totalDuration دقيقة)'
+              : '${DateFormat('hh:mm a').format(actualStart)} – ${DateFormat('hh:mm a').format(actualEnd)} ($totalDuration min)';
         }
 
         // حدود شريط النهاية
@@ -328,12 +348,14 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'بداية وقت الصلاة (بالنسبة للأذان):',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                    Flexible(
+                      child: Text(
+                        isAr ? 'بداية وقت الصلاة (بالنسبة للأذان):' : 'Window Start (vs. Adhan):',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        ),
                       ),
                     ),
                     Container(
@@ -343,7 +365,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        _formatOffsetLabel(startOffset),
+                        _formatOffsetLabel(context, startOffset),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,
@@ -382,12 +404,14 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'نهاية وقت الصلاة (بالنسبة للأذان):',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                    Flexible(
+                      child: Text(
+                        isAr ? 'نهاية وقت الصلاة (بالنسبة للأذان):' : 'Window End (vs. Adhan):',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        ),
                       ),
                     ),
                     Container(
@@ -397,7 +421,7 @@ class _PrayerSettingsScreenState extends ConsumerState<PrayerSettingsScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        _formatOffsetLabel(endOffset),
+                        _formatOffsetLabel(context, endOffset),
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,

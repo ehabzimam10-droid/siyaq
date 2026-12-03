@@ -1,0 +1,457 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siyaq/core/models/prayer_config.dart';
+import 'package:siyaq/core/models/schedule_template.dart';
+import 'package:siyaq/core/models/task_item.dart';
+import 'package:siyaq/core/theme/theme.dart';
+import 'package:siyaq/core/widgets/avatar_widget.dart';
+import 'package:siyaq/core/widgets/meeqaf_avatars.dart';
+import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
+import 'package:siyaq/features/auth/providers/user_profile_provider.dart';
+import 'package:siyaq/features/auth/screens/profile_screen.dart';
+import 'package:siyaq/features/auth/screens/sign_in_screen.dart';
+import 'package:siyaq/features/auth/screens/sign_up_screen.dart';
+import 'package:siyaq/features/auth/services/cloud_sync_service.dart';
+import 'package:siyaq/features/dashboard/providers/schedule_provider.dart';
+import 'package:siyaq/features/dashboard/widgets/task_addition_sheet.dart';
+import 'package:siyaq/features/settings/providers/settings_provider.dart';
+import 'package:siyaq/features/tours/app_release_registry.dart';
+import 'package:siyaq/features/tours/tour_controller.dart';
+import 'package:siyaq/features/tours/tour_models.dart';
+import 'package:siyaq/l10n/app_localizations.dart';
+import 'package:siyaq/main.dart';
+import 'e2e/helpers/test_helper.dart';
+
+void main() {
+  group('Meeqaf v2.0.0 Core Guarantees', () {
+    test('AppReleaseRegistry matches pubspec version & stitches missed tours oldest->newest', () {
+      final pubspecText = File('pubspec.yaml').readAsStringSync();
+      final match = RegExp(r'^version:\s*([^\s+]+)', multiLine: true).firstMatch(pubspecText);
+      expect(match, isNotNull);
+      expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
+
+      final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0']);
+
+      final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
+      expect(stitched, isNotEmpty);
+      expect(stitched.first.versionLabel, equals('v1.0.1'));
+      expect(stitched.last.versionLabel, equals('v2.0.0'));
+
+      for (final release in AppReleaseRegistry.releasesChronological) {
+        expect(release.title(isArabic: true).trim(), isNotEmpty);
+        expect(release.title(isArabic: false).trim(), isNotEmpty);
+        expect(release.bullets(isArabic: true), isNotEmpty);
+        expect(release.bullets(isArabic: false), isNotEmpty);
+      }
+    });
+
+    test('All 50 code-crafted vector avatars paint cleanly without errors', () {
+      expect(MeeqafAvatars.specs.length, equals(50));
+      for (int i = 0; i < MeeqafAvatars.totalCount; i++) {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        final painter = MeeqafAvatarPainter(MeeqafAvatars.specFor(i));
+        painter.paint(canvas, const Size(128, 128));
+        final picture = recorder.endRecording();
+        expect(picture, isNotNull);
+      }
+    });
+
+    test('SiyaqSettings.toSyncMap strictly excludes all API keys and custom endpoints', () {
+      final settings = SiyaqSettings(
+        geminiApiKey: 'AIzaSecretGemini',
+        openaiApiKey: 'sk-secretOpenAI',
+        apiKeys: {'gemini': 'AIzaSecretGemini', 'claude': 'sk-ant-secret'},
+        activeAiProvider: 'gemini',
+        providerModels: {'gemini': 'gemini-3.7-flash'},
+        customEndpoints: {'custom': 'http://localhost:11434/v1'},
+        prayerConfigs: {
+          'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),
+        },
+        languageCode: 'en',
+        autoShowWhatsNew: true,
+        themeMode: 'dark',
+      );
+
+      final syncMap = settings.toSyncMap();
+      expect(syncMap.containsKey('geminiApiKey'), isFalse);
+      expect(syncMap.containsKey('openaiApiKey'), isFalse);
+      expect(syncMap.containsKey('apiKeys'), isFalse);
+      expect(syncMap.containsKey('customEndpoints'), isFalse);
+      expect(syncMap['languageCode'], equals('en'));
+      expect(syncMap['autoShowWhatsNew'], isTrue);
+    });
+
+    test('CloudSyncService merge deduplicates identical tasks and preserves distinct ones', () {
+      final t1 = TaskItem(
+        id: 't1',
+        title: 'Deep Work',
+        startTime: DateTime(2026, 5, 1, 9, 0),
+        endTime: DateTime(2026, 5, 1, 10, 0),
+      );
+      final t1Dup = TaskItem(
+        id: 't1_local_copy',
+        title: 'Deep Work',
+        startTime: DateTime(2026, 5, 1, 9, 0),
+        endTime: DateTime(2026, 5, 1, 10, 0),
+      );
+      final t2 = TaskItem(
+        id: 't2',
+        title: 'Quran Reading',
+        startTime: DateTime(2026, 5, 1, 16, 0),
+        endTime: DateTime(2026, 5, 1, 16, 30),
+      );
+
+      final merged = CloudSyncService.mergeTasks([t1Dup, t2], [t1]);
+      expect(merged.length, equals(2));
+      expect(merged.map((t) => t.title).toSet(), containsAll(['Deep Work', 'Quran Reading']));
+
+      final tpl1 = ScheduleTemplate(id: 'tpl1', name: 'Weekend', type: 'custom_date_range');
+      final tpl2 = ScheduleTemplate(id: 'tpl2', name: 'Travel', type: 'custom_date_range');
+      final mergedTpls = CloudSyncService.mergeTemplates([tpl1, tpl2], [tpl1]);
+      expect(mergedTpls.length, equals(2));
+    });
+
+    for (final lang in ['ar', 'en']) {
+      for (final isDark in [true, false]) {
+        testWidgets(
+          'SolariumGlassDropdown stays within narrow 360px mobile bounds ($lang, ${isDark ? "dark" : "light"})',
+          (tester) async {
+            await tester.binding.setSurfaceSize(const Size(360, 800));
+            String selected = 'very-long-model-identifier-google/gemini-3.7-flash-preview-2026';
+
+            await tester.pumpWidget(
+              MaterialApp(
+                locale: Locale(lang),
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: const [
+                  AppLocalizations.delegate,
+                  GlobalMaterialLocalizations.delegate,
+                  GlobalWidgetsLocalizations.delegate,
+                  GlobalCupertinoLocalizations.delegate,
+                ],
+                theme: SiyaqTheme.lightTheme,
+                darkTheme: SiyaqTheme.darkTheme,
+                themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                home: Scaffold(
+                  body: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: SolariumGlassDropdown<String>(
+                        value: selected,
+                        items: const [
+                          SolariumDropdownItem(
+                            value: 'very-long-model-identifier-google/gemini-3.7-flash-preview-2026',
+                            label: 'very-long-model-identifier-google/gemini-3.7-flash-preview-2026',
+                          ),
+                          SolariumDropdownItem(
+                            value: 'openai/gpt-5.6-sol',
+                            label: 'openai/gpt-5.6-sol',
+                          ),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) selected = v;
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            // Open popup menu and verify bounds stay inside 360px screen width
+            await tester.tap(find.byType(SolariumGlassDropdown<String>));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+
+            final optionFinder = find.text('openai/gpt-5.6-sol');
+            expect(optionFinder, findsOneWidget);
+            final box = tester.getRect(optionFinder);
+            expect(box.left >= 0, isTrue);
+            expect(box.right <= 360, isTrue);
+
+            await tester.tap(optionFinder);
+            await tester.pumpAndSettle();
+            expect(selected, equals('openai/gpt-5.6-sol'));
+
+            await tester.binding.setSurfaceSize(null);
+          },
+        );
+      }
+    }
+
+    testWidgets(
+      'Top-bar Avatar stays compact 40x40 & Onboarding Tour from Settings opens TaskAdditionSheet prayer reaction spotlight cleanly',
+      (WidgetTester tester) async {
+        await initTestLocale();
+        SharedPreferences.setMockInitialValues({
+          'tour_onboarding_seen': true,
+          'last_seen_app_version': '2.0.0',
+        });
+
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() {
+          TourController.cancelActiveTour();
+          return tester.binding.setSurfaceSize(null);
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              prayerServiceProvider.overrideWith((ref) => MockPrayerService()),
+            ],
+            child: const SiyaqApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Avatar is compact 40x40 (not stretched to full AppBar height)
+        final avatarBox = tester.getRect(find.byType(AvatarWidget));
+        expect(avatarBox.width, equals(40.0));
+        expect(avatarBox.height, equals(40.0));
+
+        // Navigate to Settings and replay Onboarding Tour
+        await tester.tap(find.text('الإعدادات'));
+        await tester.pumpAndSettle();
+
+        await tester.drag(find.byType(ListView).first, const Offset(0, -480));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('إعادة الجولة التعريفية الأساسية'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(TourController.isRunning, isTrue);
+        expect(find.textContaining('1/8'), findsOneWidget);
+
+        // Advance stops 1 -> 5 (TaskAdditionSheet + Prayer Reaction spotlight)
+        for (int step = 1; step < 5; step++) {
+          await tester.tap(find.text('التالي'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.textContaining('5/8'), findsOneWidget);
+        expect(find.byType(TaskAdditionSheet), findsOneWidget);
+        final reactionKey =
+            TourTargetRegistry.keyFor(TourTargetId.taskSheetPrayerReaction);
+        expect(reactionKey.currentContext, isNotNull);
+        final reactionBox = tester.getRect(find.byKey(reactionKey));
+        expect(reactionBox.height, greaterThanOrEqualTo(120.0));
+        expect(reactionBox.top, greaterThanOrEqualTo(250.0));
+        expect(reactionBox.top, lessThanOrEqualTo(520.0));
+
+        // Advance stops 5 -> 8 -> finish
+        for (int step = 5; step < 8; step++) {
+          await tester.tap(find.text('التالي'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.textContaining('8/8'), findsOneWidget);
+        await tester.tap(find.text('إنهاء الجولة'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+
+        expect(TourController.isRunning, isFalse);
+        expect(find.byType(TaskAdditionSheet), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'Release tour v2.0.0 launched from UpdateHistoryScreen runs all 4 stops cleanly',
+      (WidgetTester tester) async {
+        await initTestLocale();
+        SharedPreferences.setMockInitialValues({
+          'tour_onboarding_seen': true,
+          'last_seen_app_version': '2.0.0',
+        });
+
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() {
+          TourController.cancelActiveTour();
+          return tester.binding.setSurfaceSize(null);
+        });
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              prayerServiceProvider.overrideWith((ref) => MockPrayerService()),
+            ],
+            child: const SiyaqApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('الإعدادات'));
+        await tester.pumpAndSettle();
+
+        await tester.drag(find.byType(ListView).first, const Offset(0, -460));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('سجل التحديثات ومزايا الإصدارات'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('عرض جولة لهذا التحديث').first);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+
+        expect(TourController.isRunning, isTrue);
+        expect(find.textContaining('1/4'), findsOneWidget);
+
+        for (int step = 1; step < 4; step++) {
+          await tester.tap(find.text('التالي'));
+          await tester.pumpAndSettle();
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.textContaining('4/4'), findsOneWidget);
+        await tester.tap(find.text('إنهاء الجولة'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+
+        expect(TourController.isRunning, isFalse);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'ProfileScreen uses clean Hero Sign-In button, Name+Bio edit sheet, SignInScreen accordion, and SignUpScreen flow',
+      (WidgetTester tester) async {
+        await initTestLocale();
+        SharedPreferences.setMockInitialValues({});
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              locale: const Locale('ar'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              theme: SiyaqTheme.lightTheme,
+              darkTheme: SiyaqTheme.darkTheme,
+              home: const ProfileScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Clean Profile screen: NO inline TextFields (login form & name form removed), Hero button present
+        expect(tester.takeException(), isNull);
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('تسجيل الدخول والمزامنة'), findsOneWidget);
+
+        // 2. Edit button opens frosted sheet for Name + Bio
+        await tester.tap(find.byIcon(Icons.edit_outlined));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('تعديل الاسم والنبذة'), findsOneWidget);
+        await tester.enterText(find.byType(TextField).at(0), 'إيهاب');
+        await tester.enterText(find.byType(TextField).at(1), 'ترتيب مهامي مع الصلاة');
+        await tester.tap(find.text('حفظ'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(find.text('إيهاب'), findsOneWidget);
+        expect(find.text('ترتيب مهامي مع الصلاة'), findsOneWidget);
+
+        // 3. Tapping Hero Sign-In button opens SignInScreen with Google + expandable Email card
+        await tester.tap(find.text('تسجيل الدخول والمزامنة'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(find.text('المتابعة بحساب Google'), findsOneWidget);
+        expect(find.text('الدخول بالبريد الإلكتروني'), findsOneWidget);
+        expect(find.byType(TextField), findsNothing);
+
+        // 4. Tapping Email option expands Email + Password fields smoothly
+        await tester.tap(find.text('الدخول بالبريد الإلكتروني'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(TextField), findsNWidgets(2));
+        expect(find.text('نسيت كلمة المرور؟'), findsOneWidget);
+
+        // 5. Tapping Create Account opens SignUpScreen with Quick Google, basic fields, and optional bio/avatar
+        final createAccountBtn = find.text('ليس لديك حساب؟ أنشئ حساباً جديداً');
+        await tester.ensureVisible(createAccountBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(createAccountBtn);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(SignUpScreen), findsOneWidget);
+        expect(find.text('التسجيل السريع عبر Google'), findsOneWidget);
+        expect(find.text('بيانات إضافية (اختيارية)'), findsOneWidget);
+        expect(find.text('عرض الـ 50 أفاتاراً'), findsOneWidget);
+        expect(find.text('إنشاء الحساب والانطلاق'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    test('UserProfileNotifier.applyCloudProfile restores cloud photo and bio over guest photo', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final notifier = container.read(userProfileProvider.notifier);
+      await notifier.setCustomAvatarBase64('data:image/jpeg;base64,GUEST_PHOTO');
+      await notifier.setBio('Guest bio');
+      expect(
+        container.read(userProfileProvider).customAvatarBase64,
+        equals('data:image/jpeg;base64,GUEST_PHOTO'),
+      );
+
+      // Existing cloud account with uploaded photo restores cloud photo over guest state
+      await notifier.applyCloudProfile(
+        displayName: 'Ehab Cloud',
+        email: 'ehab@example.com',
+        bio: 'Cloud goal',
+        hasBioField: true,
+        avatarIndex: 3,
+        customAvatarBase64: 'data:image/jpeg;base64,CLOUD_PHOTO',
+        hasCustomAvatarField: true,
+      );
+      final restored = container.read(userProfileProvider);
+      expect(restored.displayName, equals('Ehab Cloud'));
+      expect(restored.bio, equals('Cloud goal'));
+      expect(
+        restored.customAvatarBase64,
+        equals('data:image/jpeg;base64,CLOUD_PHOTO'),
+      );
+
+      // Cloud account using vector avatar clears local guest custom photo
+      await notifier.applyCloudProfile(
+        avatarIndex: 12,
+        customAvatarBase64: null,
+        hasCustomAvatarField: true,
+      );
+      final vectorRestored = container.read(userProfileProvider);
+      expect(vectorRestored.avatarIndex, equals(12));
+      expect(vectorRestored.customAvatarBase64, isNull);
+    });
+  });
+}

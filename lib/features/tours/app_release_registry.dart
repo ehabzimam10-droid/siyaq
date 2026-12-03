@@ -1,0 +1,323 @@
+import 'tour_models.dart';
+
+/// Single source of truth for user-facing release notes, update history,
+/// and interactive feature tours. Strictly plain end-user language only.
+class AppReleaseRegistry {
+  static const String currentVersion = '2.0.0';
+
+  /// Stored oldest -> newest internally for chronological stitching.
+  static const List<AppReleaseEntry> releasesChronological = [
+    AppReleaseEntry(
+      version: '1.0.0',
+      buildNumber: 1,
+      titleAr: 'الانطلاقة الأولى لتطبيق ميقاف',
+      titleEn: 'Meeqaf Initial Launch',
+      bulletsAr: [
+        'تنظيم مهامك اليومية وروتينك الأسبوعي وتكييفها تلقائياً حول مواقيت الصلاة.',
+        'مساعد ذكي متكامل لبناء جدولك اليومي بمرونة مع أوقات الصلاة والنوم.',
+        'جدول خاص لشهر رمضان وقوالب للأيام المميزة والوضعين الليلي والنهاري.',
+      ],
+      bulletsEn: [
+        'Organize daily tasks and weekly routines automatically around prayer times.',
+        'Smart AI planner assistant to build flexible schedules around prayer and sleep.',
+        'Dedicated Ramadan schedule mode, special-day templates, and Dark/Light themes.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '1.0.1',
+      buildNumber: 2,
+      titleAr: 'سلاسة تحريك زر الإضافة على الجوال',
+      titleEn: 'Fluid Floating Add Button Motion',
+      bulletsAr: [
+        'إصلاح بطء سحب وتحريك الزر العائم (+) على الجوال ليصبح سريعاً وفورياً.',
+        'تحسين تجربة الضغط أو السحب بسلاسة عالية دون تعليق.',
+      ],
+      bulletsEn: [
+        'Fixed sluggish dragging on the floating (+) button so mobile positioning feels instant.',
+        'Smoother separation between tapping to add and dragging to reposition.',
+      ],
+      tourSteps: [
+        TourStep(
+          id: 'v1_0_1_fab',
+          targetId: TourTargetId.calendarFab,
+          tabIndex: 1,
+          versionLabel: 'v1.0.1',
+          borderRadius: 33,
+          titleAr: 'تحريك الزر العائم بمرونة تامة',
+          titleEn: 'Ultra-Smooth Floating Button',
+          descAr:
+              'أصبح بإمكانك سحب زر الإضافة (+) ووضعه في أي مكان يناسبك داخل التقويم بسلاسة فائقة.',
+          descEn:
+              'You can now drag and reposition the floating (+) button anywhere inside the Calendar with zero lag.',
+        ),
+      ],
+    ),
+    AppReleaseEntry(
+      version: '1.0.2',
+      buildNumber: 3,
+      titleAr: 'ترتيب واجهة اليوم وسجل التحديثات المتراكم',
+      titleEn: 'Cleaner Home & Cumulative Update Notes',
+      bulletsAr: [
+        'تخصيص ظهور زر الإضافة (+) داخل صفحة التقويم فقط لإبقاء الواجهة الرئيسية مرتبة.',
+        'عرض مزايا جميع التحديثات الفائتة بالترتيب وتنظيف ملفات التحديث السابقة تلقائياً.',
+      ],
+      bulletsEn: [
+        'Kept the floating (+) button focused inside the Calendar tab so Home stays clutter-free.',
+        'Added stacked What’s New notes for missed releases plus automatic old-installer cleanup.',
+      ],
+      tourSteps: [
+        TourStep(
+          id: 'v1_0_2_cal_fab',
+          targetId: TourTargetId.calendarFab,
+          tabIndex: 1,
+          versionLabel: 'v1.0.2',
+          borderRadius: 33,
+          titleAr: 'زر الإضافة في مكانه المناسب',
+          titleEn: 'Focused (+) Add Button',
+          descAr:
+              'يظهر زر الإضافة (+) الآن هنا في صفحة التقويم فقط لتتمكن من التركيز على يومك في الرئيسية.',
+          descEn:
+              'The (+) button now appears exclusively in the Calendar tab so your Home screen stays clean.',
+        ),
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.0.0',
+      buildNumber: 4,
+      titleAr: 'الحسابات والمزامنة، الإنجليزية، الجولات، والأفاتارات',
+      titleEn: 'Cloud Accounts, English UI, Tours & 50 Avatars',
+      bulletsAr: [
+        'نظام حسابات مجاني ومزامنة سحابية تلقائية بين أجهزتك مع حفظ مفاتيح الذكاء محلياً لخصوصيتك.',
+        'صفحة ملف شخصي متكاملة مع 50 أفاتار فني مرسوم وإمكانية رفع صورتك الخاصة، وبطاقة نقاط الالتزام قريباً.',
+        'دعم كامل للغتين العربية والإنجليزية في كافة شاشات التطبيق.',
+        'قوائم منسدلة زجاجية فخمة متجاوبة على شاشات الجوال دون خروج النص.',
+        'جولات تفاعلية ذكية للمزايا الجديدة وللمستخدمين الجدد مع سجل كامل للتحديثات.',
+      ],
+      bulletsEn: [
+        'Free cloud accounts with automatic multi-device sync while keeping AI API keys strictly on-device.',
+        'Full Profile page with 50 artistic vector avatars, custom photo upload, and Commitment Points preview.',
+        'Full bilingual support in Arabic (RTL) and English (LTR) across the entire app.',
+        'Upgraded frosted-glass dropdown menus that stay cleanly within mobile screens.',
+        'Interactive spotlight tours for new users and feature updates plus a full Update History.',
+      ],
+      tourSteps: [
+        TourStep(
+          id: 'v2_0_0_avatar',
+          targetId: TourTargetId.topAvatar,
+          tabIndex: 0,
+          versionLabel: 'v2.0.0',
+          borderRadius: 24,
+          titleAr: 'ملفك الشخصي والأفاتارات والمزامنة',
+          titleEn: 'Your Profile, Avatars & Sync',
+          descAr:
+              'اضغط على صورتك هنا لفتح الملف الشخصي، اختيار من بين 50 أفاتار فني أو رفع صورتك، وتسجيل الدخول للمزامنة بين أجهزتك.',
+          descEn:
+              'Tap your avatar anytime to open your Profile, pick from 50 vector avatars or upload a photo, and sign in for cloud sync.',
+        ),
+        TourStep(
+          id: 'v2_0_0_profile_card',
+          targetId: TourTargetId.settingsProfileCard,
+          tabIndex: 3,
+          versionLabel: 'v2.0.0',
+          borderRadius: 24,
+          titleAr: 'وصول سريع للحساب ونقاط الالتزام',
+          titleEn: 'Quick Account & Sync Access',
+          descAr:
+              'من هنا أيضاً تتابع حالة المزامنة، إحصائيات جدولك، وبطاقة نقاط الالتزام القادمة قريباً.',
+          descEn:
+              'Here you can also jump straight to sync status, quick schedule stats, and upcoming Commitment Points.',
+        ),
+        TourStep(
+          id: 'v2_0_0_language',
+          targetId: TourTargetId.settingsLanguageTile,
+          tabIndex: 3,
+          versionLabel: 'v2.0.0',
+          borderRadius: 18,
+          titleAr: 'دعم العربية والإنجليزية بالكامل',
+          titleEn: 'Full Arabic & English Switching',
+          descAr:
+              'بدّل لغة ميقاف بين العربية والإنجليزية فوراً من هذا الخيار مع تزامن اختيارك مع حسابك.',
+          descEn:
+              'Switch Meeqaf seamlessly between Arabic and English here—and keep your preference synced.',
+        ),
+        TourStep(
+          id: 'v2_0_0_tours_updates',
+          targetId: TourTargetId.settingsToursUpdatesSection,
+          tabIndex: 3,
+          versionLabel: 'v2.0.0',
+          borderRadius: 24,
+          titleAr: 'سجل التحديثات وإعادة الجولات',
+          titleEn: 'Update History & Feature Tours',
+          descAr:
+              'استعرض سجل جميع الإصدارات، أعد مشاهدة أي جولة لأي تحديث سابق، أو أعد الجولة التعريفية الأساسية متى شئت.',
+          descEn:
+              'Browse every past release, replay feature tours for specific updates, or restart the welcome walkthrough anytime.',
+        ),
+      ],
+    ),
+  ];
+
+  static List<AppReleaseEntry> get releasesNewestFirst =>
+      releasesChronological.reversed.toList();
+
+  /// Comprehensive 8-stop onboarding walkthrough shown to first-time users
+  /// and replayable from Settings.
+  static const List<TourStep> onboardingSteps = [
+    TourStep(
+      id: 'onboard_prayer',
+      targetId: TourTargetId.prayerBanner,
+      tabIndex: 0,
+      borderRadius: 24,
+      titleAr: 'بوصلة صلاتك القادمة',
+      titleEn: 'Your Next Prayer Compass',
+      descAr:
+          'يعرض لك الوقت المتبقي للصلاة القادمة ويزامن بقية مهام يومك تلقائياً مع الأذان.',
+      descEn:
+          'Shows the live countdown to the next prayer while your daily tasks align automatically around it.',
+    ),
+    TourStep(
+      id: 'onboard_filters',
+      targetId: TourTargetId.dashboardFilters,
+      tabIndex: 0,
+      borderRadius: 14,
+      titleAr: 'فلاتر سريعة لجدول اليوم',
+      titleEn: 'Quick Schedule Filters',
+      descAr:
+          'صفِّ جدول يومك بضغطة واحدة لعرض الكل أو المتبقية أو المكتملة أو الصلوات والنوم.',
+      descEn:
+          'Filter your daily timeline in one tap between All, Remaining, Completed, Prayers, and Sleep.',
+    ),
+    TourStep(
+      id: 'onboard_calendar_tab',
+      targetId: TourTargetId.bottomNavCalendar,
+      tabIndex: 1,
+      borderRadius: 20,
+      titleAr: 'تقويم ميقاف المرن',
+      titleEn: 'Flexible Meeqaf Calendar',
+      descAr:
+          'تصفّح أي يوم قادم أو سابق لمراجعة مواقيت صلاته وتعديل أو حذف مهامه بحرية.',
+      descEn:
+          'Browse any past or upcoming date to inspect its prayer windows and manage tasks freely.',
+    ),
+    TourStep(
+      id: 'onboard_fab',
+      targetId: TourTargetId.calendarFab,
+      tabIndex: 1,
+      borderRadius: 33,
+      titleAr: 'إضافة المهام (واسحبني!)',
+      titleEn: 'Quick Add Button',
+      descAr:
+          'اضغط لإضافة مهمة جديدة لليوم، أو اسحب الزر إلى أي مكان يناسبك في التقويم.',
+      descEn:
+          'Tap to add a new task for this date, or drag the orb wherever you prefer.',
+    ),
+    TourStep(
+      id: 'onboard_task_sheet',
+      targetId: TourTargetId.taskSheetPrayerReaction,
+      tabIndex: 1,
+      borderRadius: 18,
+      previewKind: TourPreviewKind.taskAdditionSheet,
+      titleAr: 'ذكاء التفاعل مع الصلاة',
+      titleEn: 'Smart Prayer Adaptation',
+      descAr:
+          'من خيارات التفاعل مع الصلاة تحدد كيف تتصرف المهمة إذا تقاطعت مع الصلاة: إزاحة، تقسيم، أو ثبات.',
+      descEn:
+          'Inside Prayer Adaptation options you choose how tasks react to prayers: shift, split around prayer, or keep fixed.',
+    ),
+    TourStep(
+      id: 'onboard_assistant',
+      targetId: TourTargetId.assistantInput,
+      tabIndex: 2,
+      borderRadius: 24,
+      titleAr: 'مساعد ميقاف الذكي',
+      titleEn: 'Meeqaf AI Assistant',
+      descAr:
+          'تحدث مع المساعد واكتب أهداف يومك ليقوم بترتيب جدولك وإضافته فوراً حول صلواتك.',
+      descEn:
+          'Chat with the AI planner to organize your goals and automatically insert prayer-aware tasks.',
+    ),
+    TourStep(
+      id: 'onboard_weekly',
+      targetId: TourTargetId.settingsWeeklyTile,
+      tabIndex: 3,
+      borderRadius: 18,
+      titleAr: 'روتينك الأسبوعي الثابت',
+      titleEn: 'Recurring Weekly Routine',
+      descAr:
+          'ابنِ جدولك الأسبوعي أو جدول رمضان مرة واحدة وسينعكس تلقائياً على كل أسابيعك.',
+      descEn:
+          'Build your recurring weekday or Ramadan routine once and let every week follow it automatically.',
+    ),
+    TourStep(
+      id: 'onboard_avatar',
+      targetId: TourTargetId.topAvatar,
+      tabIndex: 0,
+      borderRadius: 24,
+      titleAr: 'حسابك، أفاتارك، والمزامنة',
+      titleEn: 'Profile, Avatars & Cloud Sync',
+      descAr:
+          'اضغط على صورتك أعلى الشاشة لتخصيص أفاتارك من 50 تصميماً أو تسجيل الدخول للمزامنة عبر أجهزتك.',
+      descEn:
+          'Tap your avatar anytime to customize your look across 50 vector icons or sign in to sync across devices.',
+    ),
+  ];
+
+  static AppReleaseEntry? findByVersion(String version) {
+    final clean = _normalizeVersion(version);
+    for (final entry in releasesChronological) {
+      if (_normalizeVersion(entry.version) == clean) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  /// Returns all missed releases newer than [lastSeenVersion] ordered
+  /// strictly from oldest missed -> newest release.
+  static List<AppReleaseEntry> missedReleasesChronological(
+    String? lastSeenVersion,
+  ) {
+    if (lastSeenVersion == null || lastSeenVersion.trim().isEmpty) {
+      return const [];
+    }
+    final lastNorm = _normalizeVersion(lastSeenVersion);
+    final idx = releasesChronological.indexWhere(
+      (r) => _normalizeVersion(r.version) == lastNorm,
+    );
+    if (idx == -1) {
+      // Unknown older version string -> show releases with major version comparison
+      return releasesChronological
+          .where((r) => _compareSemVer(r.version, lastNorm) > 0)
+          .toList();
+    }
+    if (idx >= releasesChronological.length - 1) {
+      return const [];
+    }
+    return releasesChronological.sublist(idx + 1);
+  }
+
+  /// Builds a chronological multi-version tour stitching every interactive
+  /// highlight from oldest missed release -> newest release.
+  static List<TourStep> buildStitchedTour({String? sinceVersion}) {
+    final releases = sinceVersion == null
+        ? releasesChronological
+        : missedReleasesChronological(sinceVersion);
+    return [
+      for (final r in releases) ...r.tourSteps,
+    ];
+  }
+
+  static String _normalizeVersion(String v) =>
+      v.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '').split('+').first;
+
+  static int _compareSemVer(String a, String b) {
+    final pa = _normalizeVersion(a).split('.').map((s) => int.tryParse(s) ?? 0).toList();
+    final pb = _normalizeVersion(b).split('.').map((s) => int.tryParse(s) ?? 0).toList();
+    for (int i = 0; i < 3; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+}

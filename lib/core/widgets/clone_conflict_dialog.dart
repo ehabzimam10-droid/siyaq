@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../localization/l10n_ext.dart';
 import '../theme/colors.dart';
 
 class CloneConflictDialog extends StatelessWidget {
@@ -65,7 +66,7 @@ class CloneConflictDialog extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'تعارض في أوقات المهام',
+                        context.isArabic ? 'تعارض في أوقات المهام' : 'Schedule Overlap Detected',
                         style: TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.bold,
@@ -74,7 +75,9 @@ class CloneConflictDialog extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'يوجد $conflictingCount مهام متعارضة من أصل $totalIncomingCount مهام',
+                        context.isArabic
+                            ? 'يوجد $conflictingCount مهام متعارضة من أصل $totalIncomingCount مهام'
+                            : '$conflictingCount of $totalIncomingCount tasks overlap',
                         style: TextStyle(
                           fontSize: 12,
                           color: isDark ? Colors.white60 : const Color(0xFF64748B),
@@ -87,7 +90,9 @@ class CloneConflictDialog extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'اختر الإجراء المناسب للتعامل مع هذا الاستيراد:',
+              context.isArabic
+                  ? 'اختر الإجراء المناسب للتعامل مع هذا الاستيراد:'
+                  : 'Choose how to handle importing these tasks:',
               style: TextStyle(
                 fontSize: 13,
                 color: isDark ? Colors.white70 : const Color(0xFF334155),
@@ -102,8 +107,10 @@ class CloneConflictDialog extends StatelessWidget {
               icon: Icons.swap_horiz_rounded,
               iconColor: const Color(0xFFEF4444),
               iconBgColor: isDark ? const Color(0xFFEF4444).withOpacity(0.15) : const Color(0xFFFEE2E2),
-              title: '1. استبدال الجدول الحالي بالكامل',
-              description: 'حذف جميع مهام اليوم الحالي واستبدالها بمهام اليوم المستورد.',
+              title: context.isArabic ? '1. استبدال الجدول الحالي بالكامل' : '1. Replace Current Schedule',
+              description: context.isArabic
+                  ? 'حذف جميع مهام اليوم الحالي واستبدالها بمهام اليوم المستورد.'
+                  : 'Remove current tasks for this day and replace them with the imported ones.',
               isDark: isDark,
             ),
             const SizedBox(height: 10),
@@ -115,8 +122,10 @@ class CloneConflictDialog extends StatelessWidget {
               icon: Icons.filter_alt_outlined,
               iconColor: isDark ? Colors.cyanAccent : const Color(0xFF0D9488),
               iconBgColor: isDark ? Colors.cyanAccent.withOpacity(0.15) : const Color(0xFFCCFBF1),
-              title: '2. تجنب المهام المتعارضة',
-              description: 'إضافة المهام غير المتعارضة فقط، وتخطي المهام المتداخلة مع مواعيدك الحالية.',
+              title: context.isArabic ? '2. تجنب المهام المتعارضة' : '2. Skip Overlapping Tasks',
+              description: context.isArabic
+                  ? 'إضافة المهام غير المتعارضة فقط، وتخطي المهام المتداخلة مع مواعيدك الحالية.'
+                  : 'Add only tasks that do not overlap with existing slots.',
               isDark: isDark,
             ),
             const SizedBox(height: 10),
@@ -128,8 +137,10 @@ class CloneConflictDialog extends StatelessWidget {
               icon: Icons.playlist_add_rounded,
               iconColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
               iconBgColor: isDark ? SiyaqColors.accentGold.withOpacity(0.15) : const Color(0xFFFEF3C7),
-              title: '3. إضافة جميع المهام',
-              description: 'دمج وإضافة كافة المهام المستوردة مع الجدول الحالي.',
+              title: context.isArabic ? '3. إضافة جميع المهام' : '3. Add All Tasks',
+              description: context.isArabic
+                  ? 'دمج وإضافة كافة المهام المستوردة مع الجدول الحالي.'
+                  : 'Merge and keep all imported tasks alongside your current schedule.',
               isDark: isDark,
             ),
             const SizedBox(height: 16),
@@ -141,7 +152,10 @@ class CloneConflictDialog extends StatelessWidget {
                 foregroundColor: isDark ? Colors.white60 : const Color(0xFF64748B),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
-              child: const Text('إلغاء الاستيراد', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: Text(
+                context.isArabic ? 'إلغاء الاستيراد' : 'Cancel Import',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

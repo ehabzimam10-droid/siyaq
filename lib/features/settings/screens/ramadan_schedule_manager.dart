@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/clone_conflict_dialog.dart';
 import '../../dashboard/providers/schedule_provider.dart';
@@ -155,9 +157,31 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
     }
   }
 
+  String _weekdayLabel(BuildContext context, int weekday) {
+    final l10n = context.l10n;
+    switch (weekday) {
+      case 1:
+        return l10n.dayMonday;
+      case 2:
+        return l10n.dayTuesday;
+      case 3:
+        return l10n.dayWednesday;
+      case 4:
+        return l10n.dayThursday;
+      case 5:
+        return l10n.dayFriday;
+      case 6:
+        return l10n.daySaturday;
+      case 7:
+      default:
+        return l10n.daySunday;
+    }
+  }
+
   void _showCopyScheduleDialog(int targetWeekday) {
     int sourceWeekday = _days.firstWhere((d) => d['value'] != targetWeekday)['value'];
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
 
     showDialog(
       context: context,
@@ -168,32 +192,30 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
               backgroundColor: isDark ? const Color(0xFF131D33) : Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               title: Row(
-                children: const [
-                  Icon(Icons.copy_all_rounded, color: SiyaqColors.accentGold),
-                  SizedBox(width: 8),
-                  Text('نسخ جدول يوم رمضاني', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                children: [
+                  const Icon(Icons.copy_all_rounded, color: SiyaqColors.accentGold),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.ramadanCopyTitle,
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                  ),
                 ],
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('اختر اليوم الرمضاني المصدر لنسخ مهامه إلى هذا اليوم:'),
+                  Text(l10n.ramadanCopyDesc),
                   const SizedBox(height: 12),
-                  DropdownButtonFormField<int>(
+                  SolariumGlassDropdown<int>(
                     value: sourceWeekday,
-                    dropdownColor: isDark ? const Color(0xFF1E293B) : Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    style: TextStyle(color: isDark ? Colors.white : Colors.black87, fontSize: 14),
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    ),
                     items: _days
                         .where((d) => d['value'] != targetWeekday)
-                        .map((d) => DropdownMenuItem<int>(
-                              value: d['value'],
-                              child: Text(d['name']),
+                        .map((d) => SolariumDropdownItem<int>(
+                              value: d['value'] as int,
+                              label: _weekdayLabel(context, d['value'] as int),
                             ))
                         .toList(),
                     onChanged: (val) {
@@ -209,7 +231,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogCtx).pop(),
-                  child: const Text('إلغاء'),
+                  child: Text(l10n.cancelAction),
                 ),
                 ElevatedButton.icon(
                   onPressed: () async {
@@ -218,7 +240,9 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                     if (sourceTasks.isEmpty) {
                       SiyaqToast.show(
                         context,
-                        'اليوم المختار لا يحتوي على أي مهام رمضانية لنسخها',
+                        context.isArabic
+                            ? 'اليوم المختار لا يحتوي على أي مهام رمضانية لنسخها'
+                            : 'Selected day has no Ramadan tasks to copy',
                         type: SiyaqToastType.warning,
                       );
                       return;
@@ -239,7 +263,9 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                       Navigator.of(dialogCtx).pop();
                       SiyaqToast.show(
                         context,
-                        'جميع مهام هذا اليوم الرمضاني متطابقة وموجودة مسبقاً',
+                        context.isArabic
+                            ? 'جميع مهام هذا اليوم الرمضاني متطابقة وموجودة مسبقاً'
+                            : 'All tasks from that day already match this schedule',
                         type: SiyaqToastType.info,
                       );
                       return;
@@ -265,15 +291,15 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                       );
 
                       if (mode == 'replace') {
-                        SiyaqToast.show(context, 'تم استبدال الجدول الرمضاني بالكامل واستيراد $count مهام! 🌙', type: SiyaqToastType.success);
+                        SiyaqToast.show(context, context.isArabic ? 'تم استبدال الجدول الرمضاني بالكامل واستيراد $count مهام! 🌙' : 'Ramadan schedule replaced with $count tasks! 🌙', type: SiyaqToastType.success);
                       } else if (mode == 'skip_conflicts') {
                         if (count > 0) {
-                          SiyaqToast.show(context, 'تم استيراد $count مهام رمضانية غير متعارضة بنجاح! 🌙', type: SiyaqToastType.success);
+                          SiyaqToast.show(context, context.isArabic ? 'تم استيراد $count مهام رمضانية غير متعارضة بنجاح! 🌙' : 'Imported $count non-conflicting Ramadan tasks! 🌙', type: SiyaqToastType.success);
                         } else {
-                          SiyaqToast.show(context, 'تم تخطي جميع المهام لتعارضها مع أوقات الجدول الحالي', type: SiyaqToastType.warning);
+                          SiyaqToast.show(context, context.isArabic ? 'تم تخطي جميع المهام لتعارضها مع أوقات الجدول الحالي' : 'All tasks skipped due to conflicts', type: SiyaqToastType.warning);
                         }
                       } else {
-                        SiyaqToast.show(context, 'تم دمج واستيراد $count مهام لجدول رمضان بنجاح! 🌙', type: SiyaqToastType.success);
+                        SiyaqToast.show(context, context.isArabic ? 'تم دمج واستيراد $count مهام لجدول رمضان بنجاح! 🌙' : 'Merged $count Ramadan tasks! 🌙', type: SiyaqToastType.success);
                       }
                     } else {
                       final count = await scheduleNotifier.executeCloneTasks(
@@ -283,11 +309,11 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                         targetWeekday: targetWeekday,
                         mode: 'add_all',
                       );
-                      SiyaqToast.show(context, 'تم نسخ $count مهام رمضانية بنجاح! 🌙', type: SiyaqToastType.success);
+                      SiyaqToast.show(context, context.isArabic ? 'تم نسخ $count مهام رمضانية بنجاح! 🌙' : 'Copied $count Ramadan tasks! 🌙', type: SiyaqToastType.success);
                     }
                   },
                   icon: const Icon(Icons.copy_rounded, size: 18),
-                  label: const Text('استيراد ونسخ'),
+                  label: Text(l10n.weeklyImportConfirm),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: SiyaqColors.accentGold,
                     foregroundColor: Colors.white,
@@ -341,7 +367,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                             Icon(Icons.nightlight_round, color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309), size: 24),
                             const SizedBox(width: 8),
                             Text(
-                              'جدول شهر رمضان المبارك',
+                              context.l10n.ramadanTitle,
                               style: TextStyle(
                                 fontSize: 18, 
                                 fontWeight: FontWeight.bold,
@@ -377,7 +403,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    'تفعيل وضع جدول رمضان تلقائياً', 
+                    context.l10n.ramadanAutoTitle,
                     style: TextStyle(
                       fontWeight: FontWeight.bold, 
                       fontSize: 14,
@@ -385,7 +411,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                     ),
                   ),
                   subtitle: Text(
-                    'استبدال الروتين العادي بجدول رمضان وإرسال تنبيهات العبادة', 
+                    context.l10n.ramadanAutoSubtitle,
                     style: TextStyle(
                       fontSize: 12,
                       color: isDark ? Colors.white70 : const Color(0xFF64748B),
@@ -430,7 +456,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                   labelColor: Colors.white,
                   unselectedLabelColor: isDark ? Colors.white60 : const Color(0xFF64748B),
                   labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                  tabs: _days.map((day) => Tab(text: day['name'])).toList(),
+                  tabs: _days.map((day) => Tab(text: _weekdayLabel(context, day['value'] as int))).toList(),
                 ),
               ),
 
@@ -440,7 +466,7 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                   controller: _tabController,
                   children: _days.map((day) {
                     final weekday = day['value'] as int;
-                    final dayName = day['name'] as String;
+                    final dayName = _weekdayLabel(context, weekday);
                     final dayTasks = scheduleState.allTasks
                         .where((t) => t.taskType == 'ramadan' && t.weekday == weekday)
                         .toList();
@@ -457,26 +483,28 @@ class _RamadanScheduleManagerState extends ConsumerState<RamadanScheduleManager>
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'جدول يوم $dayName في رمضان',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      context.isArabic ? 'جدول يوم $dayName في رمضان' : 'Ramadan • $dayName',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.bold,
+                                        color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${dayTasks.length} مهام رمضانية مخصصة',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      context.isArabic ? '${dayTasks.length} مهام رمضانية مخصصة' : '${dayTasks.length} Ramadan tasks',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                               Row(
                                 children: [

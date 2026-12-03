@@ -40,7 +40,13 @@ class _LiquidDraggableFabState extends State<LiquidDraggableFab>
     _orbController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 5),
-    )..repeat();
+    );
+    final isTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (!isTest) {
+      _orbController.repeat();
+    } else {
+      _orbController.value = 0.25;
+    }
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/siyaq_toast.dart';
@@ -9,6 +10,7 @@ import '../../../core/models/task_item.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../dashboard/widgets/task_addition_sheet.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../../tours/tour_models.dart';
 
 class CalendarScreen extends ConsumerWidget {
   final ScrollController scrollController;
@@ -79,66 +81,66 @@ class CalendarScreen extends ConsumerWidget {
                     ),
                     child: const Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 22),
                   ),
-                  const SizedBox(width: 10),
-                  const Text('تأكيد حذف المهمة', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'هل أنت متأكد من رغبتك في حذف المهمة "${task.title}" من جدول هذا اليوم؟',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      color: isDark ? Colors.white70 : const Color(0xFF334155),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  InkWell(
-                    onTap: () {
-                      setStateDialog(() {
-                        dontAskAgain = !dontAskAgain;
-                      });
-                    },
-                    borderRadius: BorderRadius.circular(8),
-                    child: Row(
-                      children: [
-                        Checkbox(
-                          value: dontAskAgain,
-                          activeColor: const Color(0xFFEF4444),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                          onChanged: (val) {
-                            setStateDialog(() {
-                              dontAskAgain = val ?? false;
-                            });
-                          },
-                        ),
-                        const Text(
-                          'عدم تذكيري مرة أخرى',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(false),
-                  child: const Text('إلغاء', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(width: 10),
+                    Text(context.l10n.deleteConfirmTitle, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  ],
                 ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFEF4444),
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  ),
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  child: const Text('حذف', style: TextStyle(fontWeight: FontWeight.bold)),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.l10n.deleteConfirmMessage(task.title),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: isDark ? Colors.white70 : const Color(0xFF334155),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    InkWell(
+                      onTap: () {
+                        setStateDialog(() {
+                          dontAskAgain = !dontAskAgain;
+                        });
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Row(
+                        children: [
+                          Checkbox(
+                            value: dontAskAgain,
+                            activeColor: const Color(0xFFEF4444),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                            onChanged: (val) {
+                              setStateDialog(() {
+                                dontAskAgain = val ?? false;
+                              });
+                            },
+                          ),
+                          Text(
+                            context.l10n.deleteDontAskAgain,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    child: Text(context.l10n.cancelAction, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFEF4444),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    ),
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    child: Text(context.l10n.deleteAction, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
             );
           },
         ),
@@ -154,7 +156,7 @@ class CalendarScreen extends ConsumerWidget {
     // حذف المهمة من تاريخ اليوم المحدد فقط
     await ref.read(scheduleProvider.notifier).deleteTaskForDate(task, selectedDate);
     if (context.mounted) {
-      SiyaqToast.show(context, 'تم حذف المهمة من جدول هذا اليوم بنجاح 🗑️', type: SiyaqToastType.info);
+      SiyaqToast.show(context, context.l10n.taskDeletedDayToast, type: SiyaqToastType.info);
     }
   }
 
@@ -167,13 +169,13 @@ class CalendarScreen extends ConsumerWidget {
     if (newStatus) {
       SiyaqToast.show(
         context,
-        'أحسنت! تم إنجاز المهمة بنجاح 🎯',
+        context.l10n.taskDoneToast,
         type: SiyaqToastType.success,
       );
     } else {
       SiyaqToast.show(
         context,
-        'تم إلغاء تحديد إنجاز المهمة 🔄',
+        context.l10n.taskUndoneToast,
         type: SiyaqToastType.info,
       );
     }
@@ -207,7 +209,7 @@ class CalendarScreen extends ConsumerWidget {
                   ref.invalidate(prayerTimesProvider(selectedDate));
                   await Future.delayed(const Duration(milliseconds: 450));
                   if (context.mounted) {
-                    SiyaqToast.show(context, 'تم تحديث جدول التقويم ومواقيت الصلاة 🔄', type: SiyaqToastType.info);
+                    SiyaqToast.show(context, context.l10n.calendarRefreshed, type: SiyaqToastType.info);
                   }
                 },
                 child: ListView(
@@ -224,6 +226,8 @@ class CalendarScreen extends ConsumerWidget {
                   Builder(
                     builder: (context) {
                       final now = DateTime.now();
+                      final localeTag = context.isArabic ? 'ar' : 'en';
+                      final l10n = context.l10n;
                       final isToday = selectedDate.year == now.year &&
                           selectedDate.month == now.month &&
                           selectedDate.day == now.day;
@@ -232,119 +236,123 @@ class CalendarScreen extends ConsumerWidget {
                       if (screenWidth < 380) {
                         formattedDateStr = '${selectedDate.day} / ${selectedDate.month} / ${selectedDate.year % 100}';
                       } else if (screenWidth < 600) {
-                        formattedDateStr = '${selectedDate.day} ${DateFormat('MMM', 'ar').format(selectedDate)} ${selectedDate.year % 100}';
+                        formattedDateStr = '${selectedDate.day} ${DateFormat('MMM', localeTag).format(selectedDate)} ${selectedDate.year % 100}';
                       } else {
-                        formattedDateStr = DateFormat('d MMMM yyyy', 'ar').format(selectedDate);
+                        formattedDateStr = DateFormat('d MMMM yyyy', localeTag).format(selectedDate);
                       }
 
-                      return SolariumGlassContainer(
-                        margin: const EdgeInsets.only(bottom: 12.0),
-                        padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 8.0),
-                        child: Row(
-                          children: [
-                            // سهم اليوم السابق
-                            IconButton(
-                              icon: const Icon(Icons.arrow_back_ios_rounded, size: 16),
-                              tooltip: 'اليوم السابق',
-                              constraints: const BoxConstraints(),
-                              style: IconButton.styleFrom(
-                                backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                padding: const EdgeInsets.all(8),
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12.0),
+                        child: TourTarget(
+                          id: TourTargetId.calendarDateHeader,
+                          child: SolariumGlassContainer(
+                            margin: EdgeInsets.zero,
+                            padding: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 8.0),
+                          child: Row(
+                            children: [
+                              // سهم اليوم السابق
+                              IconButton(
+                                icon: const Icon(Icons.arrow_back_ios_rounded, size: 16),
+                                tooltip: l10n.calendarPrevDay,
+                                constraints: const BoxConstraints(),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                  padding: const EdgeInsets.all(8),
+                                ),
+                                onPressed: () {
+                                  ref.read(selectedDateProvider.notifier).setDate(
+                                    selectedDate.subtract(const Duration(days: 1)),
+                                  );
+                                },
                               ),
-                              onPressed: () {
-                                ref.read(selectedDateProvider.notifier).setDate(
-                                  selectedDate.subtract(const Duration(days: 1)),
-                                );
-                              },
-                            ),
 
-                            // زر التاريخ المركزي
-                            Expanded(
-                              child: InkWell(
-                                onTap: () => _selectDate(context, ref),
-                                borderRadius: BorderRadius.circular(12),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 4.0),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment: CrossAxisAlignment.center,
-                                    children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        mainAxisAlignment: MainAxisAlignment.center,
-                                        children: [
-                                          Text(
-                                            DateFormat('EEEE', 'ar').format(selectedDate),
-                                            style: TextStyle(
-                                              fontSize: isMobile ? 14 : 15,
-                                              fontWeight: FontWeight.bold,
-                                              color: isDark ? Colors.white : const Color(0xFF0F172A),
-                                            ),
-                                          ),
-                                          if (isToday) ...[
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                              decoration: BoxDecoration(
-                                                color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)).withOpacity(0.2),
-                                                borderRadius: BorderRadius.circular(6),
-                                                border: Border.all(
-                                                  color: isDark ? SiyaqColors.accentGold.withOpacity(0.5) : const Color(0xFFD97706),
-                                                  width: 0.8,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                'اليوم',
-                                                style: TextStyle(
-                                                  fontSize: 10,
-                                                  fontWeight: FontWeight.bold,
-                                                  color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
-                                                ),
+                              // زر التاريخ المركزي
+                              Expanded(
+                                child: InkWell(
+                                  onTap: () => _selectDate(context, ref),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 4.0),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.center,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              DateFormat('EEEE', localeTag).format(selectedDate),
+                                              style: TextStyle(
+                                                fontSize: isMobile ? 14 : 15,
+                                                fontWeight: FontWeight.bold,
+                                                color: isDark ? Colors.white : const Color(0xFF0F172A),
                                               ),
                                             ),
+                                            if (isToday) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)).withOpacity(0.2),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: isDark ? SiyaqColors.accentGold.withOpacity(0.5) : const Color(0xFFD97706),
+                                                    width: 0.8,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  l10n.calendarTodayBadge,
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        formattedDateStr,
-                                        style: TextStyle(
-                                          fontSize: isMobile ? 11 : 12,
-                                          color: isDark ? SiyaqColors.darkTextSecondary : SiyaqColors.lightTextSecondary,
                                         ),
-                                        textAlign: TextAlign.center,
-                                      ),
-                                    ],
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          formattedDateStr,
+                                          style: TextStyle(
+                                            fontSize: isMobile ? 11 : 12,
+                                            color: isDark ? SiyaqColors.darkTextSecondary : SiyaqColors.lightTextSecondary,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
 
-                            // زر الانتقال والعودة لتاريخ اليوم (يظهر فقط إذا كان المعروض ليس اليوم)
-                            if (!isToday) ...[
-                              IconButton(
-                                icon: const Icon(Icons.history_rounded, size: 17),
-                                tooltip: 'العودة لليوم الحالي',
-                                constraints: const BoxConstraints(),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: (isDark ? SiyaqColors.accentGold : const Color(0xFFB45309)).withOpacity(0.15),
-                                  foregroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  padding: const EdgeInsets.all(7),
+                              // زر الانتقال والعودة لتاريخ اليوم (يظهر فقط إذا كان المعروض ليس اليوم)
+                              if (!isToday) ...[
+                                IconButton(
+                                  icon: const Icon(Icons.history_rounded, size: 17),
+                                  tooltip: l10n.calendarBackToday,
+                                  constraints: const BoxConstraints(),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: (isDark ? SiyaqColors.accentGold : const Color(0xFFB45309)).withOpacity(0.15),
+                                    foregroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    padding: const EdgeInsets.all(7),
+                                  ),
+                                  onPressed: () {
+                                    ref.read(selectedDateProvider.notifier).setDate(DateTime.now());
+                                  },
                                 ),
-                                onPressed: () {
-                                  ref.read(selectedDateProvider.notifier).setDate(DateTime.now());
-                                },
-                              ),
-                              const SizedBox(width: 4),
-                            ],
+                                const SizedBox(width: 4),
+                              ],
 
-                            // سهم اليوم التالي
-                            IconButton(
-                              icon: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-                              tooltip: 'اليوم التالي',
+                              // سهم اليوم التالي
+                              IconButton(
+                                icon: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
+                                tooltip: l10n.calendarNextDay,
                               constraints: const BoxConstraints(),
                               style: IconButton.styleFrom(
                                 backgroundColor: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
@@ -359,6 +367,8 @@ class CalendarScreen extends ConsumerWidget {
                             ),
                           ],
                         ),
+                        ),
+                      ),
                       );
                     },
                   ),
@@ -372,12 +382,15 @@ class CalendarScreen extends ConsumerWidget {
                         size: 15,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'أوقات الصلاة المعتمدة لليوم',
-                        style: TextStyle(
-                          fontSize: 13.5, 
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      Flexible(
+                        child: Text(
+                          context.l10n.calendarPrayerTimesTitle,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5, 
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
                         ),
                       ),
                     ],
@@ -408,24 +421,30 @@ class CalendarScreen extends ConsumerWidget {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.format_list_bulleted_rounded, 
-                                    color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309), 
-                                    size: 15,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'المهام المقررة في هذا التاريخ',
-                                    style: TextStyle(
-                                      fontSize: 14, 
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.format_list_bulleted_rounded, 
+                                      color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309), 
+                                      size: 15,
                                     ),
-                                  ),
-                                ],
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        context.l10n.calendarTasksForDate,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 14, 
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                 decoration: BoxDecoration(
@@ -433,7 +452,9 @@ class CalendarScreen extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  '${ref.read(scheduleProvider.notifier).getAdjustedTasksForDate(selectedDate, prayers).where((t) => t.taskType != "free_time" && t.taskType != "prayer_block").length} مهام',
+                                  context.l10n.calendarTasksCount(
+                                    ref.read(scheduleProvider.notifier).getAdjustedTasksForDate(selectedDate, prayers).where((t) => t.taskType != "free_time" && t.taskType != "prayer_block").length,
+                                  ),
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.bold,
@@ -469,7 +490,7 @@ class CalendarScreen extends ConsumerWidget {
           spacing: 8.0,
           runSpacing: 8.0,
           children: prayers.map((prayer) {
-            final name = prayer['name'] as String;
+            final name = context.localizePrayerTitle(prayer['name'] as String);
             final time = prayer['time'] as DateTime;
             final timeStr = DateFormat('hh:mm a').format(time);
             final itemWidth = (constraints.maxWidth - (isMobile ? 16.0 : 40.0)) / (isMobile ? 3 : 6);
@@ -551,7 +572,7 @@ class CalendarScreen extends ConsumerWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'لا توجد مهام مقررة لهذا اليوم. اضغط على زر الإضافة (+) لإدراج مهمة.',
+                context.l10n.calendarEmptyTasks,
                 style: TextStyle(
                   fontSize: 12.5,
                   color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
@@ -570,7 +591,6 @@ class CalendarScreen extends ConsumerWidget {
         final startStr = DateFormat('hh:mm a').format(task.startTime);
         final endStr = DateFormat('hh:mm a').format(task.endTime);
         final isPast = task.endTime.isBefore(now);
-        final isFutureOrOngoing = !isPast;
 
         final taskBadgeBg = task.isSleepTime
             ? (isDark ? Colors.indigoAccent.withOpacity(0.15) : const Color(0xFFEEF2FF))
@@ -635,7 +655,7 @@ class CalendarScreen extends ConsumerWidget {
                         ),
                         constraints: const BoxConstraints(),
                         padding: const EdgeInsets.all(3),
-                        tooltip: task.isCompleted ? 'إلغاء الإنجاز' : 'إنهاء المهمة',
+                        tooltip: task.isCompleted ? context.l10n.tooltipUnmarkDone : context.l10n.tooltipMarkDone,
                         onPressed: () => _toggleTaskCompletion(context, ref, task),
                       ),
                       const SizedBox(width: 6),
@@ -659,7 +679,7 @@ class CalendarScreen extends ConsumerWidget {
                       if (!isDoneOrPast)
                         IconButton(
                           icon: Icon(Icons.edit_outlined, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706), size: 17),
-                          tooltip: 'تعديل المهمة',
+                          tooltip: context.l10n.tooltipEditTask,
                           constraints: const BoxConstraints(),
                           padding: const EdgeInsets.all(4),
                           onPressed: () => _openEditTask(context, task, date),
@@ -668,7 +688,7 @@ class CalendarScreen extends ConsumerWidget {
                       if (!isDoneOrPast)
                         IconButton(
                           icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 17),
-                          tooltip: 'حذف المهمة من هذا اليوم',
+                          tooltip: context.l10n.tooltipDeleteTaskDay,
                           constraints: const BoxConstraints(),
                           padding: const EdgeInsets.all(4),
                           onPressed: () => _handleDeleteTask(context, ref, task, date),
@@ -708,8 +728,8 @@ class CalendarScreen extends ConsumerWidget {
                         ),
                         child: Text(
                           task.isSleepTime 
-                              ? 'نوم'
-                              : (task.isFlexible ? 'مرن' : 'ثابت'),
+                              ? context.l10n.badgeSleep
+                              : (task.isFlexible ? context.l10n.badgeFlexible : context.l10n.badgeFixed),
                           style: TextStyle(
                             fontSize: 10,
                             color: isDoneOrPast ? mutedColor : taskBadgeText,
@@ -725,7 +745,7 @@ class CalendarScreen extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'مكتملة ✓',
+                            context.l10n.badgeCompleted,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,
@@ -741,7 +761,7 @@ class CalendarScreen extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'انتهت',
+                            context.l10n.badgeEnded,
                             style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.bold,
@@ -757,7 +777,7 @@ class CalendarScreen extends ConsumerWidget {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'تكملة',
+                            context.l10n.badgeContinuation,
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.bold,

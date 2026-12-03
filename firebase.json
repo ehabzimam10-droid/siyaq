@@ -1,0 +1,14 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Meeqaf",
+        "supportEmail": "ehab.zimam1@gmail.com"
+      }
+    }
+  }
+}
