@@ -1,0 +1,680 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/localization/l10n_ext.dart';
+import '../../../core/services/app_update_service.dart';
+import '../../../core/theme/colors.dart';
+import '../../../core/widgets/fluid_background.dart';
+import '../../../core/widgets/floating_app_bar.dart';
+import '../../../core/widgets/siyaq_toast.dart';
+import '../../../core/widgets/solarium_glass_container.dart';
+import '../../../core/widgets/solarium_glass_dropdown.dart';
+import '../../tours/screens/update_history_screen.dart';
+import '../../tours/tour_controller.dart';
+import '../providers/settings_provider.dart';
+import 'api_keys_manager_screen.dart';
+import 'prayer_settings_screen.dart';
+import 'templates_manager_screen.dart';
+import 'weekly_schedules_hub_screen.dart';
+
+class _SettingsSubScaffold extends StatefulWidget {
+  final String title;
+  final List<Widget> children;
+
+  const _SettingsSubScaffold({
+    required this.title,
+    required this.children,
+  });
+
+  @override
+  State<_SettingsSubScaffold> createState() => _SettingsSubScaffoldState();
+}
+
+class _SettingsSubScaffoldState extends State<_SettingsSubScaffold> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return FluidBackground(
+      isDark: isDark,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBodyBehindAppBar: true,
+        appBar: FloatingAppBar(
+          scrollController: _scrollController,
+          showBackButton: true,
+          title: Text(
+            widget.title,
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: ListView(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+                children: widget.children,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _subNavTile({
+  required BuildContext context,
+  required IconData icon,
+  required Color iconColor,
+  required String title,
+  required String subtitle,
+  required VoidCallback onTap,
+  required bool isDark,
+}) {
+  return ListTile(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 4.0),
+    leading: Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: iconColor.withValues(alpha: isDark ? 0.16 : 0.12),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Icon(icon, color: iconColor, size: 22),
+    ),
+    title: Text(
+      title,
+      style: TextStyle(
+        fontWeight: FontWeight.bold,
+        fontSize: 14.5,
+        color: isDark ? Colors.white : const Color(0xFF0F172A),
+      ),
+    ),
+    subtitle: Padding(
+      padding: const EdgeInsets.only(top: 3.0),
+      child: Text(
+        subtitle,
+        style: TextStyle(
+          fontSize: 12,
+          color: isDark ? Colors.white60 : const Color(0xFF64748B),
+        ),
+      ),
+    ),
+    trailing: Icon(
+      Icons.arrow_forward_ios_rounded,
+      size: 16,
+      color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
+    ),
+    onTap: onTap,
+  );
+}
+
+/// 1. إدارة الجداول والروتين (الجداول الأسبوعية المتعددة + قوالب الأيام المميزة)
+class SchedulesSettingsScreen extends ConsumerWidget {
+  const SchedulesSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
+    final isAr = context.isArabic;
+
+    return _SettingsSubScaffold(
+      title: l10n.settingsSchedulesSection,
+      children: [
+        SolariumGlassContainer(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Column(
+            children: [
+              _subNavTile(
+                context: context,
+                icon: Icons.calendar_view_week_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                title: isAr
+                    ? 'الجداول الأسبوعية والروتين'
+                    : 'Weekly Schedules & Routines',
+                subtitle: isAr
+                    ? 'إنشاء جداول متعددة، تحديد فترات تفعيل تلقائية، أو تفعيل أي جدول يدوياً مع عرض الصلوات'
+                    : 'Manage multiple weekly schedules, date-range auto activation, and prayer timeline',
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const WeeklySchedulesHubScreen(),
+                    ),
+                  );
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.auto_awesome_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                title: l10n.settingsTemplatesTitle,
+                subtitle: l10n.settingsTemplatesSubtitle,
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const TemplatesManagerScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 2. الذكاء الاصطناعي والصلاة
+class AiPrayerSettingsScreen extends ConsumerWidget {
+  const AiPrayerSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
+
+    return _SettingsSubScaffold(
+      title: l10n.settingsAiPrayerSection,
+      children: [
+        SolariumGlassContainer(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Column(
+            children: [
+              _subNavTile(
+                context: context,
+                icon: Icons.key_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                title: l10n.settingsApiKeysTitle,
+                subtitle: l10n.settingsApiKeysSubtitle,
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ApiKeysManagerScreen(),
+                    ),
+                  );
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.mosque_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                title: l10n.settingsPrayerTitle,
+                subtitle: l10n.settingsPrayerSubtitle,
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const PrayerSettingsScreen(),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 3. الجولات والتحديثات
+class ToursUpdatesSettingsScreen extends ConsumerWidget {
+  final int Function()? getCurrentTab;
+  final void Function(int tabIndex)? onSelectTab;
+
+  const ToursUpdatesSettingsScreen({
+    super.key,
+    this.getCurrentTab,
+    this.onSelectTab,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
+    final settings = ref.watch(settingsProvider);
+
+    return _SettingsSubScaffold(
+      title: l10n.settingsToursUpdatesSection,
+      children: [
+        SolariumGlassContainer(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Column(
+            children: [
+              _subNavTile(
+                context: context,
+                icon: Icons.system_update_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                title: l10n.settingsCheckUpdatesTitle,
+                subtitle: l10n.settingsCheckUpdatesSubtitle,
+                isDark: isDark,
+                onTap: () =>
+                    AppUpdateService.checkForUpdate(context, isManualCheck: true),
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.history_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                title: l10n.settingsUpdateHistoryTitle,
+                subtitle: l10n.settingsUpdateHistorySubtitle,
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => UpdateHistoryScreen(
+                        onShowReleaseTour: (release) async {
+                          final nav = Navigator.of(context);
+                          final rootCtx = nav.context;
+                          nav.popUntil((route) => route.isFirst);
+                          await Future<void>.delayed(
+                            const Duration(milliseconds: 340),
+                          );
+                          await TourController.startReleaseTour(
+                            rootCtx,
+                            release: release,
+                            getCurrentTab: getCurrentTab ?? () => 3,
+                            onSelectTab: onSelectTab ?? (_) {},
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.explore_rounded,
+                iconColor: isDark
+                    ? Colors.lightBlueAccent
+                    : const Color(0xFF0284C7),
+                title: l10n.settingsReplayTourTitle,
+                subtitle: l10n.settingsReplayTourSubtitle,
+                isDark: isDark,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final rootCtx = nav.context;
+                  nav.pop();
+                  TourController.startOnboardingTour(
+                    rootCtx,
+                    getCurrentTab: getCurrentTab ?? () => 3,
+                    onSelectTab: onSelectTab ?? (_) {},
+                  );
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              SwitchListTile.adaptive(
+                value: settings.autoShowWhatsNew,
+                activeTrackColor: SiyaqColors.accentGold,
+                secondary: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: SiyaqColors.accentGold
+                        .withValues(alpha: isDark ? 0.16 : 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.new_releases_outlined,
+                    color: isDark
+                        ? SiyaqColors.accentGold
+                        : const Color(0xFFB45309),
+                    size: 22,
+                  ),
+                ),
+                title: Text(
+                  l10n.settingsAutoWhatsNewTitle,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                subtitle: Text(
+                  l10n.settingsAutoWhatsNewSubtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                  ),
+                ),
+                onChanged: (val) {
+                  ref.read(settingsProvider.notifier).setAutoShowWhatsNew(val);
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 4. الإعدادات العامة (اللغة، المظهر، تأكيد الحذف، إعادة الضبط)
+class GeneralSettingsScreen extends ConsumerWidget {
+  const GeneralSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final l10n = context.l10n;
+    final settings = ref.watch(settingsProvider);
+
+    return _SettingsSubScaffold(
+      title: l10n.settingsGeneralSection,
+      children: [
+        SolariumGlassContainer(
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: (isDark
+                              ? SiyaqColors.accentTeal
+                              : const Color(0xFF0D9488))
+                          .withValues(alpha: isDark ? 0.16 : 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Icon(
+                      Icons.language_rounded,
+                      color: isDark
+                          ? SiyaqColors.accentTeal
+                          : const Color(0xFF0D9488),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l10n.settingsLanguageTitle,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          l10n.settingsLanguageSubtitle,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: isDark
+                                ? Colors.white60
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              SolariumGlassDropdown<String>(
+                value: settings.languageCode,
+                items: [
+                  SolariumDropdownItem(
+                    value: 'ar',
+                    label: l10n.languageArabic,
+                    icon: Icons.translate_rounded,
+                  ),
+                  SolariumDropdownItem(
+                    value: 'en',
+                    label: l10n.languageEnglish,
+                    icon: Icons.language_rounded,
+                  ),
+                ],
+                onChanged: (val) {
+                  if (val != null) {
+                    ref.read(settingsProvider.notifier).setLanguageCode(val);
+                  }
+                },
+              ),
+              Divider(
+                height: 26,
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              ),
+              Text(
+                context.isArabic ? 'مظهر التطبيق' : 'App Appearance',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14.5,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _themeChip(
+                    context: context,
+                    label: context.isArabic ? 'تلقائي' : 'System',
+                    icon: Icons.brightness_auto_rounded,
+                    selected: settings.themeMode == 'system',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setThemeMode('system'),
+                  ),
+                  const SizedBox(width: 8),
+                  _themeChip(
+                    context: context,
+                    label: l10n.lightModeTooltip,
+                    icon: Icons.wb_sunny_rounded,
+                    selected: settings.themeMode == 'light',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setThemeMode('light'),
+                  ),
+                  const SizedBox(width: 8),
+                  _themeChip(
+                    context: context,
+                    label: l10n.darkModeTooltip,
+                    icon: Icons.nightlight_round,
+                    selected: settings.themeMode == 'dark',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setThemeMode('dark'),
+                  ),
+                ],
+              ),
+              Divider(
+                height: 26,
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                value: settings.confirmDeleteTasks,
+                activeTrackColor: SiyaqColors.accentGold,
+                title: Text(
+                  l10n.settingsConfirmDeleteTitle,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                subtitle: Text(
+                  l10n.settingsConfirmDeleteSubtitle,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                  ),
+                ),
+                onChanged: (val) => ref
+                    .read(settingsProvider.notifier)
+                    .setConfirmDeleteTasks(val),
+              ),
+              Divider(
+                height: 18,
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.restart_alt_rounded,
+                iconColor: Colors.redAccent,
+                title: l10n.settingsResetTitle,
+                subtitle: l10n.settingsResetSubtitle,
+                isDark: isDark,
+                onTap: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (ctx) => AlertDialog(
+                      backgroundColor:
+                          isDark ? const Color(0xFF1E293B) : Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      title: Text(
+                        l10n.settingsResetTitle,
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: isDark
+                              ? Colors.white
+                              : const Color(0xFF0F172A),
+                        ),
+                      ),
+                      content: Text(
+                        l10n.resetConfirmMessage,
+                        style: TextStyle(
+                          color: isDark
+                              ? Colors.white70
+                              : const Color(0xFF475569),
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: Text(l10n.cancelAction),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.redAccent,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            ref.read(settingsProvider.notifier).resetSettings();
+                            Navigator.of(ctx).pop();
+                            SiyaqToast.show(
+                              context,
+                              l10n.resetSuccessToast,
+                              type: SiyaqToastType.info,
+                            );
+                          },
+                          child: Text(l10n.resetButtonLabel),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _themeChip({
+    required BuildContext context,
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required bool isDark,
+    required VoidCallback onTap,
+  }) {
+    final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? accent.withValues(alpha: isDark ? 0.22 : 0.14)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.05)
+                    : const Color(0xFFF8FAFC)),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected
+                  ? accent
+                  : (isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: selected
+                    ? accent
+                    : (isDark ? Colors.white60 : const Color(0xFF64748B)),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: selected
+                      ? (isDark ? Colors.white : const Color(0xFF0F172A))
+                      : (isDark ? Colors.white70 : const Color(0xFF475569)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

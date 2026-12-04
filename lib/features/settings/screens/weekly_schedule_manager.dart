@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
+import '../../../core/models/prayer_times.dart';
+import '../../../core/models/weekly_schedule_profile.dart';
+import '../../../core/services/schedule_adjuster.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
@@ -9,10 +12,18 @@ import '../../../core/widgets/clone_conflict_dialog.dart';
 import '../../../core/widgets/weekday_multi_selector.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../dashboard/widgets/task_addition_sheet.dart';
+import '../../settings/providers/settings_provider.dart';
 import '../../../core/models/task_item.dart';
 
 class WeeklyScheduleManager extends ConsumerStatefulWidget {
-  const WeeklyScheduleManager({super.key});
+  final String routineId;
+  final String? routineName;
+
+  const WeeklyScheduleManager({
+    super.key,
+    this.routineId = WeeklyScheduleProfile.defaultPrimaryId,
+    this.routineName,
+  });
 
   @override
   ConsumerState<WeeklyScheduleManager> createState() => _WeeklyScheduleManagerState();
@@ -62,6 +73,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
           allowedTaskType: 'weekly_routine',
           fixedWeekday: weekday,
           allowMultiWeekdaySelection: true,
+          routineId: widget.routineId,
         );
       },
     );
@@ -78,6 +90,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
           allowedTaskType: 'weekly_routine',
           fixedWeekday: weekday,
           taskToEdit: task,
+          routineId: widget.routineId,
         );
       },
     );
@@ -219,6 +232,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                               incomingTasks: [task],
                               targetTaskType: 'weekly_routine',
                               targetWeekday: day,
+                              targetRoutineId: widget.routineId,
                             );
                             final nonDup = analysis['nonDuplicateIncoming']
                                 as List<TaskItem>;
@@ -233,6 +247,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                               existingTargetTasks: existing,
                               targetTaskType: 'weekly_routine',
                               targetWeekday: day,
+                              targetRoutineId: widget.routineId,
                               mode: skipConflicts ? 'skip_conflicts' : 'add_all',
                             );
                             if (added > 0) {
@@ -392,6 +407,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                               incomingTasks: sourceTasks,
                               targetTaskType: 'weekly_routine',
                               targetWeekday: day,
+                              targetRoutineId: widget.routineId,
                             );
                             final nonDup = analysis['nonDuplicateIncoming']
                                 as List<TaskItem>;
@@ -404,6 +420,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                               existingTargetTasks: existing,
                               targetTaskType: 'weekly_routine',
                               targetWeekday: day,
+                              targetRoutineId: widget.routineId,
                               mode: mode,
                             );
                             if (added > 0) {
@@ -495,7 +512,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
     if (confirmed == true && mounted) {
       final removed = await ref
           .read(scheduleProvider.notifier)
-          .clearRoutineForWeekday(weekday);
+          .clearRoutineForWeekday(weekday, routineId: widget.routineId);
       if (mounted && removed > 0) {
         SiyaqToast.show(
           context,
@@ -554,7 +571,13 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                 ElevatedButton.icon(
                   onPressed: () async {
                     final allTasks = ref.read(scheduleProvider).allTasks;
-                    final sourceTasks = allTasks.where((t) => t.taskType == 'weekly_routine' && t.weekday == sourceWeekday).toList();
+                    final sourceTasks = allTasks
+                        .where((t) =>
+                            t.taskType == 'weekly_routine' &&
+                            (t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId) ==
+                                widget.routineId &&
+                            t.weekday == sourceWeekday)
+                        .toList();
                     if (sourceTasks.isEmpty) {
                       SiyaqToast.show(
                         context,
@@ -571,6 +594,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                       incomingTasks: sourceTasks,
                       targetTaskType: 'weekly_routine',
                       targetWeekday: targetWeekday,
+                      targetRoutineId: widget.routineId,
                     );
 
                     final nonDuplicate = analysis['nonDuplicateIncoming'] as List<TaskItem>;
@@ -605,6 +629,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                         existingTargetTasks: existing,
                         targetTaskType: 'weekly_routine',
                         targetWeekday: targetWeekday,
+                        targetRoutineId: widget.routineId,
                         mode: mode,
                       );
 
@@ -625,6 +650,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                         existingTargetTasks: existing,
                         targetTaskType: 'weekly_routine',
                         targetWeekday: targetWeekday,
+                        targetRoutineId: widget.routineId,
                         mode: 'add_all',
                       );
                       SiyaqToast.show(context, isAr ? 'تم استيراد $count مهام بنجاح! 📌' : 'Imported $count tasks! 📌', type: SiyaqToastType.success);
@@ -682,9 +708,9 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
-                          context.l10n.weeklyTitle,
+                          widget.routineName ?? context.l10n.weeklyTitle,
                           style: TextStyle(
-                            fontSize: 18, 
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
                             color: isDark ? Colors.white : const Color(0xFF0F172A),
                           ),
@@ -731,7 +757,10 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                   final dayVal = day['value'] as int;
                   final count = scheduleState.allTasks
                       .where((t) =>
-                          t.taskType == 'weekly_routine' && t.weekday == dayVal)
+                          t.taskType == 'weekly_routine' &&
+                          (t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId) ==
+                              widget.routineId &&
+                          t.weekday == dayVal)
                       .length;
                   final label = _weekdayLabel(context, dayVal);
                   return Tab(
@@ -748,7 +777,11 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                     final int weekdayValue = day['value'];
                     // تصفية مهام الروتين الأسبوعي لهذا اليوم المحدد
                     final dayRoutineTasks = scheduleState.allTasks
-                        .where((t) => t.taskType == 'weekly_routine' && t.weekday == weekdayValue)
+                        .where((t) =>
+                            t.taskType == 'weekly_routine' &&
+                            (t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId) ==
+                                widget.routineId &&
+                            t.weekday == weekdayValue)
                         .toList();
 
                     // ترتيب المهام حسب وقت البدء
@@ -765,42 +798,183 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
     );
   }
 
+  DateTime _nextDateForWeekday(int weekday) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = (weekday - today.weekday + 7) % 7;
+    return today.add(Duration(days: diff));
+  }
+
+  List<_TimelineEntry> _buildTimelineEntries({
+    required int weekday,
+    required List<TaskItem> rawTasks,
+    required PrayerTimes? prayers,
+    required bool isAr,
+  }) {
+    final targetDate = _nextDateForWeekday(weekday);
+    final mappedTasks = rawTasks.map((t) {
+      final start = DateTime(
+        targetDate.year,
+        targetDate.month,
+        targetDate.day,
+        t.startTime.hour,
+        t.startTime.minute,
+      );
+      var end = DateTime(
+        targetDate.year,
+        targetDate.month,
+        targetDate.day,
+        t.endTime.hour,
+        t.endTime.minute,
+      );
+      if (end.isBefore(start)) end = end.add(const Duration(days: 1));
+      return t.copyWith(startTime: start, endTime: end);
+    }).toList();
+
+    final settings = ref.read(settingsProvider);
+    final List<TaskItem> displayTasks = prayers != null
+        ? ScheduleAdjuster(prayerConfigs: settings.prayerConfigs)
+            .adjustSchedule(mappedTasks, prayers)
+        : mappedTasks;
+
+    final rawById = {for (final t in rawTasks) t.id: t};
+    final entries = <_TimelineEntry>[
+      for (final t in displayTasks)
+        _TimelineEntry.task(
+          task: rawById[t.originalTaskId ?? t.id] ?? t,
+          displayStart: t.startTime,
+          displayEnd: t.endTime,
+        ),
+    ];
+
+    if (prayers != null) {
+      final prayerSlots = [
+        (isAr ? 'الفجر' : 'Fajr', prayers.fajr),
+        (isAr ? 'الظهر' : 'Dhuhr', prayers.dhuhr),
+        (isAr ? 'العصر' : 'Asr', prayers.asr),
+        (isAr ? 'المغرب' : 'Maghrib', prayers.maghrib),
+        (isAr ? 'العشاء' : 'Isha', prayers.isha),
+      ];
+      for (final (name, time) in prayerSlots) {
+        entries.add(_TimelineEntry.prayer(name: name, time: time));
+      }
+    }
+
+    entries.sort((a, b) => a.sortTime.compareTo(b.sortTime));
+    return entries;
+  }
+
+  Widget _buildPrayerStrip(String name, DateTime time, bool isDark) {
+    final hh = time.hour.toString().padLeft(2, '0');
+    final mm = time.minute.toString().padLeft(2, '0');
+    final accent = isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8.0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Divider(
+              color: accent.withValues(alpha: 0.25),
+              thickness: 1,
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: accent.withValues(alpha: 0.35),
+                width: 0.9,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.mosque_rounded, size: 13, color: accent),
+                const SizedBox(width: 6),
+                Text(
+                  '$name · $hh:$mm',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: isDark ? Colors.white70 : const Color(0xFF0F766E),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Divider(
+              color: accent.withValues(alpha: 0.25),
+              thickness: 1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildDayRoutineList(int weekday, List<TaskItem> tasks, bool isDark) {
+    final targetDate = _nextDateForWeekday(weekday);
+    final prayers = ref.watch(prayerTimesProvider(targetDate)).value;
+    final isAr = context.isArabic;
+
     if (tasks.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.calendar_view_week_rounded,
-              size: 64,
-              color: isDark ? Colors.white24 : const Color(0xFF94A3B8),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              context.l10n.weeklyEmptyMsg,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: isDark ? Colors.grey : const Color(0xFF64748B),
-                fontSize: 14,
-                height: 1.5,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.calendar_view_week_rounded,
+                size: 56,
+                color: isDark ? Colors.white24 : const Color(0xFF94A3B8),
               ),
-            ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              onPressed: () => _openAddTaskForDay(weekday),
-              icon: const Icon(Icons.add_rounded),
-              label: Text(context.l10n.weeklyAddRoutineBtn),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              const SizedBox(height: 12),
+              Text(
+                context.l10n.weeklyEmptyMsg,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: isDark ? Colors.grey : const Color(0xFF64748B),
+                  fontSize: 14,
+                  height: 1.5,
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 20),
+              ElevatedButton.icon(
+                onPressed: () => _openAddTaskForDay(weekday),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(context.l10n.weeklyAddRoutineBtn),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+              if (prayers != null) ...[
+                const SizedBox(height: 24),
+                _buildPrayerStrip(isAr ? 'الفجر' : 'Fajr', prayers.fajr, isDark),
+                _buildPrayerStrip(isAr ? 'الظهر' : 'Dhuhr', prayers.dhuhr, isDark),
+                _buildPrayerStrip(isAr ? 'العصر' : 'Asr', prayers.asr, isDark),
+                _buildPrayerStrip(isAr ? 'المغرب' : 'Maghrib', prayers.maghrib, isDark),
+                _buildPrayerStrip(isAr ? 'العشاء' : 'Isha', prayers.isha, isDark),
+              ],
+            ],
+          ),
         ),
       );
     }
+
+    final timeline = _buildTimelineEntries(
+      weekday: weekday,
+      rawTasks: tasks,
+      prayers: prayers,
+      isAr: isAr,
+    );
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -859,96 +1033,141 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
           ],
         ),
         const SizedBox(height: 12),
-        ...tasks.map((task) => Padding(
-          padding: const EdgeInsets.only(bottom: 12.0),
-          child: SolariumGlassContainer(
-            padding: const EdgeInsets.all(16),
-            borderRadius: 20,
-            child: Row(
-              children: [
-                // أيقونة الحالة (نوم أو مهمة عادية)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: task.isSleepTime
-                        ? (isDark ? Colors.indigoAccent.withOpacity(0.2) : const Color(0xFFEEF2FF))
-                        : (isDark ? SiyaqColors.accentGold.withOpacity(0.2) : const Color(0xFFFEF3C7)),
-                    shape: BoxShape.circle,
+        ...timeline.map((entry) {
+          if (entry.isPrayer) {
+            return _buildPrayerStrip(entry.prayerName!, entry.sortTime, isDark);
+          }
+          final task = entry.task!;
+          final dispStart = entry.displayStart!;
+          final dispEnd = entry.displayEnd!;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12.0),
+            child: SolariumGlassContainer(
+              padding: const EdgeInsets.all(16),
+              borderRadius: 20,
+              child: Row(
+                children: [
+                  // أيقونة الحالة (نوم أو مهمة عادية)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: task.isSleepTime
+                          ? (isDark ? Colors.indigoAccent.withOpacity(0.2) : const Color(0xFFEEF2FF))
+                          : (isDark ? SiyaqColors.accentGold.withOpacity(0.2) : const Color(0xFFFEF3C7)),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      task.isSleepTime ? Icons.bedtime_rounded : Icons.task_alt_rounded,
+                      color: task.isSleepTime ? (isDark ? Colors.indigoAccent : const Color(0xFF4338CA)) : (isDark ? SiyaqColors.accentGold : const Color(0xFFB45309)),
+                      size: 20,
+                    ),
                   ),
-                  child: Icon(
-                    task.isSleepTime ? Icons.bedtime_rounded : Icons.task_alt_rounded,
-                    color: task.isSleepTime ? (isDark ? Colors.indigoAccent : const Color(0xFF4338CA)) : (isDark ? SiyaqColors.accentGold : const Color(0xFFB45309)),
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 16),
+                  const SizedBox(width: 16),
 
-                // تفاصيل المهمة
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // تفاصيل المهمة
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          task.title,
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${dispStart.hour.toString().padLeft(2, '0')}:${dispStart.minute.toString().padLeft(2, '0')} - ${dispEnd.hour.toString().padLeft(2, '0')}:${dispEnd.minute.toString().padLeft(2, '0')}',
+                          style: TextStyle(
+                            color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // أزرار التحكم
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        task.title,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold, 
-                          fontSize: 16,
-                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      IconButton(
+                        icon: Icon(
+                          Icons.copy_all_rounded,
+                          color: isDark ? Colors.lightBlueAccent : const Color(0xFF0284C7),
+                          size: 20,
                         ),
+                        tooltip: context.isArabic
+                            ? 'نسخ المهمة لأيام أخرى'
+                            : 'Copy task to other days',
+                        onPressed: () => _showCopySingleTaskDialog(task, weekday),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${task.startTime.hour.toString().padLeft(2, '0')}:${task.startTime.minute.toString().padLeft(2, '0')} - ${task.endTime.hour.toString().padLeft(2, '0')}:${task.endTime.minute.toString().padLeft(2, '0')}',
-                        style: TextStyle(
-                          color: isDark ? Colors.white60 : const Color(0xFF64748B),
-                          fontSize: 13,
-                        ),
+                      IconButton(
+                        icon: Icon(Icons.edit_outlined, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706), size: 20),
+                        tooltip: context.isArabic ? 'تعديل المهمة الروتينية' : 'Edit routine',
+                        onPressed: () => _editTaskForDay(task, weekday),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
+                        tooltip: context.isArabic ? 'حذف المهمة' : 'Delete task',
+                        onPressed: () {
+                          ref.read(scheduleProvider.notifier).deleteTask(task.id);
+                          SiyaqToast.show(
+                            context,
+                            context.isArabic
+                                ? 'تمت إزالة المهمة الروتينية'
+                                : 'Routine task removed',
+                            type: SiyaqToastType.info,
+                          );
+                        },
                       ),
                     ],
                   ),
-                ),
-
-                // أزرار التحكم
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: Icon(
-                        Icons.copy_all_rounded,
-                        color: isDark ? Colors.lightBlueAccent : const Color(0xFF0284C7),
-                        size: 20,
-                      ),
-                      tooltip: context.isArabic
-                          ? 'نسخ المهمة لأيام أخرى'
-                          : 'Copy task to other days',
-                      onPressed: () => _showCopySingleTaskDialog(task, weekday),
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.edit_outlined, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706), size: 20),
-                      tooltip: context.isArabic ? 'تعديل المهمة الروتينية' : 'Edit routine',
-                      onPressed: () => _editTaskForDay(task, weekday),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
-                      tooltip: context.isArabic ? 'حذف المهمة' : 'Delete task',
-                      onPressed: () {
-                        ref.read(scheduleProvider.notifier).deleteTask(task.id);
-                        SiyaqToast.show(
-                          context,
-                          context.isArabic
-                              ? 'تمت إزالة المهمة الروتينية'
-                              : 'Routine task removed',
-                          type: SiyaqToastType.info,
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        )),
+          );
+        }),
       ],
     );
   }
+}
+
+class _TimelineEntry {
+  final bool isPrayer;
+  final String? prayerName;
+  final DateTime sortTime;
+  final TaskItem? task;
+  final DateTime? displayStart;
+  final DateTime? displayEnd;
+
+  const _TimelineEntry._({
+    required this.isPrayer,
+    this.prayerName,
+    required this.sortTime,
+    this.task,
+    this.displayStart,
+    this.displayEnd,
+  });
+
+  factory _TimelineEntry.prayer({
+    required String name,
+    required DateTime time,
+  }) =>
+      _TimelineEntry._(isPrayer: true, prayerName: name, sortTime: time);
+
+  factory _TimelineEntry.task({
+    required TaskItem task,
+    required DateTime displayStart,
+    required DateTime displayEnd,
+  }) =>
+      _TimelineEntry._(
+        isPrayer: false,
+        sortTime: displayStart,
+        task: task,
+        displayStart: displayStart,
+        displayEnd: displayEnd,
+      );
 }

@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/models/prayer_times.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/models/schedule_template.dart';
+import '../../../core/models/weekly_schedule_profile.dart';
 import '../../../core/services/prayer_service.dart';
 import '../../../core/services/schedule_adjuster.dart';
 import '../../settings/providers/settings_provider.dart';
@@ -34,22 +35,26 @@ final prayerTimesProvider = FutureProvider.family<PrayerTimes, DateTime>((ref, d
 class ScheduleState {
   final List<TaskItem> allTasks; // كل المهام (شاملة الروتينية واليومية)
   final List<ScheduleTemplate> templates; // قوالب الجداول المحفوظة
+  final List<WeeklyScheduleProfile> weeklyProfiles;
   final bool isLoading;
 
   ScheduleState({
     required this.allTasks,
     required this.templates,
+    this.weeklyProfiles = const [],
     this.isLoading = false,
   });
 
   ScheduleState copyWith({
     List<TaskItem>? allTasks,
     List<ScheduleTemplate>? templates,
+    List<WeeklyScheduleProfile>? weeklyProfiles,
     bool? isLoading,
   }) {
     return ScheduleState(
       allTasks: allTasks ?? this.allTasks,
       templates: templates ?? this.templates,
+      weeklyProfiles: weeklyProfiles ?? this.weeklyProfiles,
       isLoading: isLoading ?? this.isLoading,
     );
   }
@@ -59,11 +64,24 @@ class ScheduleState {
 class ScheduleNotifier extends Notifier<ScheduleState> {
   static const String _tasksPrefsKey = 'siyaq_tasks_v2';
   static const String _templatesPrefsKey = 'siyaq_templates_v2';
+  static const String _weeklyProfilesPrefsKey = 'siyaq_weekly_profiles_v1';
 
   @override
   ScheduleState build() {
     _loadData();
-    return ScheduleState(allTasks: [], templates: [], isLoading: true);
+    return ScheduleState(
+      allTasks: [],
+      templates: [],
+      weeklyProfiles: [
+        WeeklyScheduleProfile(
+          id: WeeklyScheduleProfile.defaultPrimaryId,
+          name: 'الجدول الأساسي',
+          isPrimary: true,
+          priority: 0,
+        ),
+      ],
+      isLoading: true,
+    );
   }
 
   // تحميل البيانات المخزنة محلياً
@@ -94,7 +112,217 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
       }
     }
 
-    state = ScheduleState(allTasks: tasks, templates: templates, isLoading: false);
+    // تحميل الجداول الأسبوعية المتعددة وترحيل جدول رمضان القديم تلقائياً
+    final jsonProfiles = prefs.getString(_weeklyProfilesPrefsKey);
+    List<WeeklyScheduleProfile> profiles = [];
+    if (jsonProfiles != null) {
+      try {
+        final List<dynamic> decoded = jsonDecode(jsonProfiles);
+        profiles = decoded
+            .map((e) => WeeklyScheduleProfile.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {}
+    }
+
+    bool migrated = false;
+    if (profiles.isEmpty) {
+      profiles = [
+        WeeklyScheduleProfile(
+          id: WeeklyScheduleProfile.defaultPrimaryId,
+          name: 'الجدول الأساسي',
+          isPrimary: true,
+          priority: 0,
+        ),
+      ];
+      migrated = true;
+    }
+
+    final hasLegacyRamadan = tasks.any((t) => t.taskType == 'ramadan');
+    if (hasLegacyRamadan) {
+      final expandedTasks = <TaskItem>[];
+      for (final t in tasks) {
+        if (t.taskType == 'ramadan') {
+          if (t.weekday != null) {
+            expandedTasks.add(
+              t.copyWith(
+                taskType: 'weekly_routine',
+                routineId: WeeklyScheduleProfile.migratedRamadanId,
+              ),
+            );
+          } else {
+            for (int wd = 1; wd <= 7; wd++) {
+              expandedTasks.add(
+                t.copyWith(
+                  id: '${t.id}_r$wd',
+                  taskType: 'weekly_routine',
+                  weekday: wd,
+                  routineId: WeeklyScheduleProfile.migratedRamadanId,
+                ),
+              );
+            }
+          }
+        } else {
+          expandedTasks.add(t);
+        }
+      }
+      tasks = expandedTasks;
+      if (!profiles.any((p) => p.id == WeeklyScheduleProfile.migratedRamadanId)) {
+        profiles.add(
+          WeeklyScheduleProfile(
+            id: WeeklyScheduleProfile.migratedRamadanId,
+            name: 'جدول رمضان',
+            isPrimary: false,
+            priority: profiles.length,
+          ),
+        );
+      }
+      migrated = true;
+    }
+
+    profiles.sort((a, b) => a.priority.compareTo(b.priority));
+
+    state = ScheduleState(
+      allTasks: tasks,
+      templates: templates,
+      weeklyProfiles: profiles,
+      isLoading: false,
+    );
+
+    if (migrated) {
+      await _saveTasks();
+      await _saveWeeklyProfiles();
+    }
+  }
+
+  Future<void> _saveWeeklyProfiles() async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonStr = jsonEncode(state.weeklyProfiles.map((p) => p.toJson()).toList());
+    await prefs.setString(_weeklyProfilesPrefsKey, jsonStr);
+  }
+
+  /// Resolves which weekly schedule profile applies on [date]:
+  /// 1) manual override if set and still exists,
+  /// 2) highest-priority non-primary profile whose date range covers [date],
+  /// 3) the Primary profile (if one is set), else null.
+  WeeklyScheduleProfile? resolveActiveRoutineForDate(
+    DateTime date, {
+    String? manualOverrideId,
+  }) {
+    final profiles = state.weeklyProfiles;
+    if (profiles.isEmpty) return null;
+
+    if (manualOverrideId != null && manualOverrideId.isNotEmpty) {
+      final manual = profiles.where((p) => p.id == manualOverrideId);
+      if (manual.isNotEmpty) return manual.first;
+    }
+
+    final matchingDated = profiles.where((p) => p.coversDate(date)).toList()
+      ..sort((a, b) {
+        final cmp = a.priority.compareTo(b.priority);
+        return cmp != 0 ? cmp : a.createdAt.compareTo(b.createdAt);
+      });
+    if (matchingDated.isNotEmpty) return matchingDated.first;
+
+    final primary = profiles.where((p) => p.isPrimary);
+    return primary.isNotEmpty ? primary.first : null;
+  }
+
+  List<TaskItem> tasksForRoutineWeekday(String routineId, int weekday) {
+    return state.allTasks.where((t) {
+      if (t.taskType != 'weekly_routine') return false;
+      final taskRoutineId = t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId;
+      return taskRoutineId == routineId && t.weekday == weekday;
+    }).toList();
+  }
+
+  List<WeeklyScheduleProfile> findOverlappingProfiles(
+    DateTime start,
+    DateTime end, {
+    String? excludeId,
+  }) {
+    return state.weeklyProfiles.where((p) {
+      if (excludeId != null && p.id == excludeId) return false;
+      return p.overlapsRange(start, end);
+    }).toList();
+  }
+
+  Future<WeeklyScheduleProfile> addWeeklyProfile({
+    required String name,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool makePrimary = false,
+  }) async {
+    final nextPriority = state.weeklyProfiles.isEmpty
+        ? 0
+        : state.weeklyProfiles.map((p) => p.priority).reduce((a, b) => a > b ? a : b) + 1;
+    final profile = WeeklyScheduleProfile(
+      id: const Uuid().v4(),
+      name: name.trim(),
+      startDate: startDate,
+      endDate: endDate,
+      priority: nextPriority,
+      isPrimary: makePrimary,
+    );
+    final updated = [
+      for (final p in state.weeklyProfiles)
+        makePrimary ? p.copyWith(isPrimary: false) : p,
+      profile,
+    ];
+    state = state.copyWith(weeklyProfiles: updated);
+    await _saveWeeklyProfiles();
+    return profile;
+  }
+
+  Future<void> updateWeeklyProfile(WeeklyScheduleProfile updatedProfile) async {
+    final updated = state.weeklyProfiles.map((p) {
+      if (p.id == updatedProfile.id) return updatedProfile;
+      if (updatedProfile.isPrimary) return p.copyWith(isPrimary: false);
+      return p;
+    }).toList();
+    state = state.copyWith(weeklyProfiles: updated);
+    await _saveWeeklyProfiles();
+  }
+
+  /// Sets [id] as Primary (suspending its saved date range while Primary),
+  /// or clears Primary status from all schedules when [id] is null.
+  Future<void> setPrimaryWeeklyProfile(String? id) async {
+    final updated = state.weeklyProfiles
+        .map((p) => p.copyWith(isPrimary: id != null && p.id == id))
+        .toList();
+    state = state.copyWith(weeklyProfiles: updated);
+    await _saveWeeklyProfiles();
+  }
+
+  Future<void> reorderWeeklyProfiles(int oldIndex, int newIndex) async {
+    final list = List<WeeklyScheduleProfile>.from(state.weeklyProfiles);
+    if (oldIndex < newIndex) newIndex -= 1;
+    final item = list.removeAt(oldIndex);
+    list.insert(newIndex, item);
+    final reindexed = [
+      for (int i = 0; i < list.length; i++) list[i].copyWith(priority: i),
+    ];
+    state = state.copyWith(weeklyProfiles: reindexed);
+    await _saveWeeklyProfiles();
+  }
+
+  Future<void> deleteWeeklyProfile(String id) async {
+    final remainingProfiles = state.weeklyProfiles.where((p) => p.id != id).toList();
+    final remainingTasks = state.allTasks
+        .where(
+          (t) =>
+              !(t.taskType == 'weekly_routine' &&
+                  (t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId) == id),
+        )
+        .toList();
+    if (ref.read(settingsProvider).manualActiveRoutineId == id) {
+      await ref.read(settingsProvider.notifier).setManualActiveRoutineId(null);
+    }
+    state = state.copyWith(
+      weeklyProfiles: remainingProfiles,
+      allTasks: remainingTasks,
+    );
+    await _saveWeeklyProfiles();
+    await _saveTasks();
   }
 
   // حفظ المهام والقوالب
@@ -127,11 +355,17 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
   Future<int> clearRoutineForWeekday(
     int weekday, {
     String taskType = 'weekly_routine',
+    String routineId = WeeklyScheduleProfile.defaultPrimaryId,
   }) async {
     final before = state.allTasks.length;
-    final remaining = state.allTasks
-        .where((t) => !(t.taskType == taskType && t.weekday == weekday))
-        .toList();
+    final remaining = state.allTasks.where((t) {
+      if (t.taskType != taskType || t.weekday != weekday) return true;
+      if (taskType == 'weekly_routine') {
+        final rId = t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId;
+        return rId != routineId;
+      }
+      return false;
+    }).toList();
     final removed = before - remaining.length;
     if (removed > 0) {
       state = state.copyWith(allTasks: remaining);
@@ -166,12 +400,13 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     final settings = ref.read(settingsProvider);
     
     // جلب المهام الروتينية لليوم
-    List<TaskItem> routineTasks = [];
-    if (settings.isRamadanModeEnabled) {
-      routineTasks = state.allTasks.where((t) => t.taskType == 'ramadan' && (t.weekday == weekday || t.weekday == null)).toList();
-    } else {
-      routineTasks = state.allTasks.where((t) => t.taskType == 'weekly_routine' && t.weekday == weekday).toList();
-    }
+    final activeProfile = resolveActiveRoutineForDate(
+      date,
+      manualOverrideId: settings.manualActiveRoutineId,
+    );
+    final List<TaskItem> routineTasks = activeProfile == null
+        ? const []
+        : tasksForRoutineWeekday(activeProfile.id, weekday);
 
     // استبعاد المهمة المراد حذفها
     final targetId = task.originalTaskId ?? task.id;
@@ -274,12 +509,13 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     // إذا كانت المهمة قادمة من الروتين الأسبوعي: نخصص هذا اليوم كـ special_day
     final weekday = date.weekday;
     final settings = ref.read(settingsProvider);
-    List<TaskItem> routineTasks = [];
-    if (settings.isRamadanModeEnabled) {
-      routineTasks = state.allTasks.where((t) => t.taskType == 'ramadan' && (t.weekday == weekday || t.weekday == null)).toList();
-    } else {
-      routineTasks = state.allTasks.where((t) => t.taskType == 'weekly_routine' && t.weekday == weekday).toList();
-    }
+    final activeProfile = resolveActiveRoutineForDate(
+      date,
+      manualOverrideId: settings.manualActiveRoutineId,
+    );
+    final List<TaskItem> routineTasks = activeProfile == null
+        ? const []
+        : tasksForRoutineWeekday(activeProfile.id, weekday);
 
     final newSpecialDayTasks = routineTasks.map((src) {
       if (src.id == originalId || src.id == originalTask.id) {
@@ -346,10 +582,15 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     required String targetTaskType,
     int? targetWeekday,
     DateTime? targetDate,
+    String targetRoutineId = WeeklyScheduleProfile.defaultPrimaryId,
   }) {
     // 1. تحديد المهام الموجودة مسبقاً في الوجهة
     final existingTargetTasks = state.allTasks.where((t) {
       if (t.taskType != targetTaskType) return false;
+      if (targetTaskType == 'weekly_routine') {
+        final rId = t.routineId ?? WeeklyScheduleProfile.defaultPrimaryId;
+        if (rId != targetRoutineId) return false;
+      }
       if (targetWeekday != null && t.weekday != targetWeekday) return false;
       if (targetDate != null) {
         final isSameDate = t.startTime.year == targetDate.year &&
@@ -391,6 +632,7 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     required String targetTaskType,
     int? targetWeekday,
     DateTime? targetDate,
+    String targetRoutineId = WeeklyScheduleProfile.defaultPrimaryId,
     required String mode, // 'replace', 'skip_conflicts', 'add_all'
   }) async {
     if (nonDuplicateIncoming.isEmpty) {
@@ -404,7 +646,7 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
       final remainingTasks = state.allTasks.where((t) => !targetTaskIds.contains(t.id)).toList();
 
       for (final src in nonDuplicateIncoming) {
-        tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate));
+        tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate, targetRoutineId: targetRoutineId));
       }
 
       state = state.copyWith(allTasks: [...remainingTasks, ...tasksToAdd]);
@@ -416,7 +658,7 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
       for (final src in nonDuplicateIncoming) {
         final hasConflict = existingTargetTasks.any((dest) => _hasTimeConflict(src, dest));
         if (!hasConflict) {
-          tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate));
+          tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate, targetRoutineId: targetRoutineId));
         }
       }
 
@@ -431,7 +673,7 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
 
     // mode == 'add_all'
     for (final src in nonDuplicateIncoming) {
-      tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate));
+      tasksToAdd.add(_createClonedTask(src, targetTaskType, targetWeekday, targetDate, targetRoutineId: targetRoutineId));
     }
 
     state = state.copyWith(allTasks: [...state.allTasks, ...tasksToAdd]);
@@ -451,7 +693,13 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     return aStart < bEnd && aEnd > bStart;
   }
 
-  TaskItem _createClonedTask(TaskItem src, String targetTaskType, int? targetWeekday, DateTime? targetDate) {
+  TaskItem _createClonedTask(
+    TaskItem src,
+    String targetTaskType,
+    int? targetWeekday,
+    DateTime? targetDate, {
+    String targetRoutineId = WeeklyScheduleProfile.defaultPrimaryId,
+  }) {
     DateTime start;
     DateTime end;
 
@@ -472,6 +720,7 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
       endTime: end,
       taskType: targetTaskType,
       weekday: targetWeekday,
+      routineId: targetTaskType == 'weekly_routine' ? targetRoutineId : null,
       isSleepTime: src.isSleepTime,
       prayerReaction: src.prayerReaction,
       isFlexible: src.isFlexible,
@@ -481,7 +730,14 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
 
   // نسخ روتين يوم معين من أيام الأسبوع إلى يوم مميز كنسخة قابلة للتعديل
   Future<void> copyWeekdayToSpecialDay(int fromWeekday, DateTime targetDate) async {
-    final weeklyTasks = state.allTasks.where((t) => t.taskType == 'weekly_routine' && t.weekday == fromWeekday).toList();
+    final settings = ref.read(settingsProvider);
+    final activeProfile = resolveActiveRoutineForDate(
+      targetDate,
+      manualOverrideId: settings.manualActiveRoutineId,
+    );
+    final weeklyTasks = activeProfile == null
+        ? <TaskItem>[]
+        : tasksForRoutineWeekday(activeProfile.id, fromWeekday);
     final analysis = analyzeCloneOperation(
       incomingTasks: weeklyTasks,
       targetTaskType: 'special_day',
@@ -511,21 +767,14 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
           t.startTime.day == date.day;
     }).toList();
 
-    // 2. إذا لم يكن هناك جدول مخصص لهذا التاريخ، نعتمد الروتين الأسبوعي أو جدول رمضان
+    // 2. إذا لم يكن هناك جدول مخصص لهذا التاريخ، نعتمد الجدول الأسبوعي النشط لهذا التاريخ
     if (dayTasks.isEmpty) {
-      if (settings.isRamadanModeEnabled) {
-        // تصفية مهام رمضان
-        final ramadanTasks = state.allTasks.where((t) {
-          return t.taskType == 'ramadan' && (t.weekday == weekday || t.weekday == null);
-        }).toList();
-        
-        dayTasks = _mapTasksToDate(ramadanTasks, date);
-      } else {
-        // تصفية مهام الروتين الأسبوعي الثابت
-        final weeklyTasks = state.allTasks.where((t) {
-          return t.taskType == 'weekly_routine' && t.weekday == weekday;
-        }).toList();
-        
+      final activeProfile = resolveActiveRoutineForDate(
+        date,
+        manualOverrideId: settings.manualActiveRoutineId,
+      );
+      if (activeProfile != null) {
+        final weeklyTasks = tasksForRoutineWeekday(activeProfile.id, weekday);
         dayTasks = _mapTasksToDate(weeklyTasks, date);
       }
     }
@@ -575,12 +824,13 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     }).toList();
 
     if (yesterdaySpecialTasks.isEmpty) {
-      List<TaskItem> yesterdayRoutine = [];
-      if (settings.isRamadanModeEnabled) {
-        yesterdayRoutine = state.allTasks.where((t) => t.taskType == 'ramadan' && (t.weekday == yesterdayWeekday || t.weekday == null)).toList();
-      } else {
-        yesterdayRoutine = state.allTasks.where((t) => t.taskType == 'weekly_routine' && t.weekday == yesterdayWeekday).toList();
-      }
+      final yesterdayProfile = resolveActiveRoutineForDate(
+        yesterday,
+        manualOverrideId: settings.manualActiveRoutineId,
+      );
+      final List<TaskItem> yesterdayRoutine = yesterdayProfile == null
+          ? const []
+          : tasksForRoutineWeekday(yesterdayProfile.id, yesterdayWeekday);
 
       for (final rTask in yesterdayRoutine) {
         final rStart = rTask.startTime;
@@ -670,18 +920,24 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     await _saveTasks();
   }
 
-  /// Replaces local schedule tasks & templates with cloud-synced copies.
+  /// Replaces local schedule tasks, templates & weekly profiles with cloud-synced copies.
   Future<void> replaceFromSync(
     List<TaskItem> tasks,
-    List<ScheduleTemplate> templates,
-  ) async {
+    List<ScheduleTemplate> templates, {
+    List<WeeklyScheduleProfile>? weeklyProfiles,
+  }) async {
+    final nextProfiles = (weeklyProfiles != null && weeklyProfiles.isNotEmpty)
+        ? List<WeeklyScheduleProfile>.from(weeklyProfiles)
+        : state.weeklyProfiles;
     state = ScheduleState(
       allTasks: List<TaskItem>.from(tasks),
       templates: List<ScheduleTemplate>.from(templates),
+      weeklyProfiles: nextProfiles,
       isLoading: false,
     );
     await _saveTasks();
     await _saveTemplates();
+    await _saveWeeklyProfiles();
   }
 
   /// Clears user schedule cache on sign-out so multiple accounts on the same
@@ -690,7 +946,20 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tasksPrefsKey);
     await prefs.remove(_templatesPrefsKey);
-    state = ScheduleState(allTasks: [], templates: [], isLoading: false);
+    await prefs.remove(_weeklyProfilesPrefsKey);
+    state = ScheduleState(
+      allTasks: [],
+      templates: [],
+      weeklyProfiles: [
+        WeeklyScheduleProfile(
+          id: WeeklyScheduleProfile.defaultPrimaryId,
+          name: 'الجدول الأساسي',
+          isPrimary: true,
+          priority: 0,
+        ),
+      ],
+      isLoading: false,
+    );
   }
 }
 

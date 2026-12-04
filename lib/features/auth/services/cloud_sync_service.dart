@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/schedule_template.dart';
 import '../../../core/models/task_item.dart';
+import '../../../core/models/weekly_schedule_profile.dart';
 import '../../../core/services/firebase_bootstrap.dart';
 import '../../assistant/providers/ai_chat_provider.dart';
 import '../../dashboard/providers/schedule_provider.dart';
@@ -23,6 +24,7 @@ class CloudSnapshotData {
   final Map<String, dynamic>? userDoc;
   final List<TaskItem> tasks;
   final List<ScheduleTemplate> templates;
+  final List<WeeklyScheduleProfile> weeklyProfiles;
   final List<Map<String, String>> aiChatMessages;
 
   const CloudSnapshotData({
@@ -30,6 +32,7 @@ class CloudSnapshotData {
     this.userDoc,
     this.tasks = const [],
     this.templates = const [],
+    this.weeklyProfiles = const [],
     this.aiChatMessages = const [],
   });
 }
@@ -115,6 +118,7 @@ class CloudSyncService {
 
     final tasks = <TaskItem>[];
     final templates = <ScheduleTemplate>[];
+    final weeklyProfiles = <WeeklyScheduleProfile>[];
     final aiChatMessages = <Map<String, String>>[];
 
     final taskChunks = chunkSnaps.docs
@@ -159,6 +163,26 @@ class CloudSyncService {
       }
     }
 
+    final weeklyProfileChunks = chunkSnaps.docs
+        .where((d) => d.data()['chunkType'] == 'weekly_profiles')
+        .toList();
+
+    for (final doc in weeklyProfileChunks) {
+      final payload = doc.data()['payload'];
+      if (payload is String && payload.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payload) as List<dynamic>;
+          for (final item in decoded) {
+            if (item is Map) {
+              weeklyProfiles.add(
+                WeeklyScheduleProfile.fromJson(Map<String, dynamic>.from(item)),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     final aiChatChunks = chunkSnaps.docs
         .where((d) => d.data()['chunkType'] == 'ai_chat')
         .toList()
@@ -189,10 +213,12 @@ class CloudSyncService {
       exists: userSnap.exists ||
           tasks.isNotEmpty ||
           templates.isNotEmpty ||
+          weeklyProfiles.isNotEmpty ||
           aiChatMessages.isNotEmpty,
       userDoc: userSnap.data(),
       tasks: tasks,
       templates: templates,
+      weeklyProfiles: weeklyProfiles,
       aiChatMessages: aiChatMessages,
     );
   }
@@ -205,6 +231,7 @@ class CloudSyncService {
     required SiyaqSettings settings,
     required List<TaskItem> tasks,
     required List<ScheduleTemplate> templates,
+    List<WeeklyScheduleProfile> weeklyProfiles = const [],
     List<Map<String, String>> aiChatMessages = const [],
   }) async {
     if (!FirebaseBootstrap.isReady) return;
@@ -342,6 +369,21 @@ class CloudSyncService {
     if (!chatExists) chatData['createdAt'] = nowIso;
     batch.set(chatDocRef, chatData, SetOptions(merge: true));
 
+    // Sync weekly schedule profiles chunk
+    final wpDocRef = chunksCol.doc('weekly_profiles_0');
+    final wpExists = existingChunks.docs.any((d) => d.id == 'weekly_profiles_0');
+    final wpData = <String, dynamic>{
+      'uid': uid,
+      'chunkType': 'weekly_profiles',
+      'chunkIndex': 0,
+      'totalChunks': 1,
+      'payload': jsonEncode(weeklyProfiles.map((p) => p.toJson()).toList()),
+      'updatedAt': nowIso,
+      'schemaVersion': _schemaVersion,
+    };
+    if (!wpExists) wpData['createdAt'] = nowIso;
+    batch.set(wpDocRef, wpData, SetOptions(merge: true));
+
     await batch.commit();
   }
 
@@ -398,6 +440,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
               prev.confirmDeleteTasks != next.confirmDeleteTasks ||
               prev.autoShowWhatsNew != next.autoShowWhatsNew ||
               prev.activeAiProvider != next.activeAiProvider ||
+              prev.manualActiveRoutineId != next.manualActiveRoutineId ||
               !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
         _scheduleAutoPush();
@@ -460,7 +503,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
         );
         await ref
             .read(scheduleProvider.notifier)
-            .replaceFromSync(mergedTasks, mergedTemplates);
+            .replaceFromSync(
+              mergedTasks,
+              mergedTemplates,
+              weeklyProfiles: snap.weeklyProfiles,
+            );
         final mergedChat = CloudSyncService.mergeAiChat(
           ref.read(aiChatProvider),
           snap.aiChatMessages,
@@ -520,7 +567,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
         // Device has 0 schedules -> download cloud schedules & profile
         await ref
             .read(scheduleProvider.notifier)
-            .replaceFromSync(snap.tasks, snap.templates);
+            .replaceFromSync(
+              snap.tasks,
+              snap.templates,
+              weeklyProfiles: snap.weeklyProfiles,
+            );
         if (snap.aiChatMessages.isNotEmpty) {
           final mergedChat = CloudSyncService.mergeAiChat(
             ref.read(aiChatProvider),
@@ -551,7 +602,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
             );
             await ref
                 .read(scheduleProvider.notifier)
-                .replaceFromSync(mergedTasks, mergedTemplates);
+                .replaceFromSync(
+                  mergedTasks,
+                  mergedTemplates,
+                  weeklyProfiles: snap.weeklyProfiles,
+                );
             final mergedChat = CloudSyncService.mergeAiChat(
               ref.read(aiChatProvider),
               snap.aiChatMessages,
@@ -563,7 +618,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
           case CloudSyncResolution.useCloud:
             await ref
                 .read(scheduleProvider.notifier)
-                .replaceFromSync(snap.tasks, snap.templates);
+                .replaceFromSync(
+                  snap.tasks,
+                  snap.templates,
+                  weeklyProfiles: snap.weeklyProfiles,
+                );
             await ref
                 .read(aiChatProvider.notifier)
                 .replaceFromSync(snap.aiChatMessages);
@@ -629,6 +688,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
         settings: ref.read(settingsProvider),
         tasks: ref.read(scheduleProvider).allTasks,
         templates: ref.read(scheduleProvider).templates,
+        weeklyProfiles: ref.read(scheduleProvider).weeklyProfiles,
         aiChatMessages: ref.read(aiChatProvider),
       );
       state = SyncStatus.synced;

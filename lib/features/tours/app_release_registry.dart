@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.0.2';
+  static const String currentVersion = '2.0.3';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -187,6 +187,24 @@ class AppReleaseRegistry {
         'AI Assistant conversations are now saved on-device and synced automatically with your account.',
         'Fixed the AI Assistant text box getting hidden behind the on-screen keyboard.',
         'Avatar Studio in Profile is now tucked away cleanly until you tap your avatar.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.0.3',
+      buildNumber: 7,
+      titleAr: 'جداول أسبوعية متعددة، عرض الصلوات في الروتين، وإعدادات أنظف',
+      titleEn: 'Multiple Weekly Schedules, Inline Prayers & Cleaner Settings',
+      bulletsAr: [
+        'إنشاء عدة جداول أسبوعية وتحديد فترات تفعيل تلقائية بالتاريخ مع ترتيب الأولوية أو تفعيل أي جدول يدوياً.',
+        'دمج جدول رمضان ضمن الجداول الأسبوعية المتعددة مع إبقاء الأيام المميزة لتعديل يوم محدد.',
+        'عرض مواعيد الصلوات الخمس بشكل مصغر ومرتب وسط المهام داخل الجدول الأسبوعي لمعرفة شكل يومك.',
+        'تنظيم الإعدادات في 4 أقسام واضحة وأنظف مع الإبقاء على بطاقة الحساب والمزامنة في الأعلى.',
+      ],
+      bulletsEn: [
+        'Create multiple weekly schedules with optional auto-activating date ranges, priority ordering, or manual activation.',
+        'Ramadan routines seamlessly live inside Weekly Schedules while Special Days remain for single-date overrides.',
+        'Compact prayer time strips appear directly inside the weekly schedule timeline alongside adapted tasks.',
+        'Reorganized Settings into 4 clean categories while keeping the Account & Sync card up front.',
       ],
     ),
   ];

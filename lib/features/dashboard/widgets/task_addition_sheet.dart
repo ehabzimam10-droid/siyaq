@@ -22,6 +22,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
   final bool isFromCalendar;
   final bool scrollToPrayerReaction;
   final bool allowMultiWeekdaySelection;
+  final String? routineId;
 
   const TaskAdditionSheet({
     super.key,
@@ -34,6 +35,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
     this.isFromCalendar = false,
     this.scrollToPrayerReaction = false,
     this.allowMultiWeekdaySelection = false,
+    this.routineId,
   });
 
   @override
@@ -331,6 +333,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
               endTime: endDateTime,
               taskType: _taskType,
               weekday: day,
+              routineId: _taskType == 'weekly_routine' ? widget.routineId : null,
               isSleepTime: _isSleepTime,
               prayerReaction: _prayerReaction,
               isFlexible: !_isSleepTime,
@@ -363,6 +366,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       endTime: endDateTime,
       taskType: _taskType,
       weekday: _taskType == 'weekly_routine' || _taskType == 'ramadan' ? _weekday : null,
+      routineId: _taskType == 'weekly_routine' ? widget.routineId : null,
       isSleepTime: _isSleepTime,
       prayerReaction: _prayerReaction,
       isFlexible: !_isSleepTime,

@@ -180,12 +180,13 @@ service cloud.firestore {
         'languageCode',
         'autoShowWhatsNew',
         'notificationsEnabled',
-        'prayerNotificationsEnabled'
+        'prayerNotificationsEnabled',
+        'manualActiveRoutineId'
       ];
       return settings is map &&
         !settings.keys().hasAny(forbiddenSecretKeys) &&
         settings.keys().hasOnly(allowedSettingsKeys) &&
-        settings.keys().size() <= 15 &&
+        settings.keys().size() <= 16 &&
         (!('activeAiProvider' in settings) ||
           (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
         (!('providerModels' in settings) ||
@@ -209,7 +210,9 @@ service cloud.firestore {
         (!('notificationsEnabled' in settings) ||
           settings.notificationsEnabled is bool) &&
         (!('prayerNotificationsEnabled' in settings) ||
-          settings.prayerNotificationsEnabled is bool);
+          settings.prayerNotificationsEnabled is bool) &&
+        (!('manualActiveRoutineId' in settings) || settings.manualActiveRoutineId == null ||
+          (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80));
     }
 
     // Validate tour/onboarding state map
@@ -397,6 +400,7 @@ service cloud.firestore {
           'templates',
           'single_date',
           'weekly_routine',
+          'weekly_profiles',
           'ramadan',
           'special_day',
           'schedule',

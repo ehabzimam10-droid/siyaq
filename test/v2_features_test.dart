@@ -39,7 +39,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -247,11 +247,11 @@ void main() {
         expect(avatarBox.width, equals(40.0));
         expect(avatarBox.height, equals(40.0));
 
-        // Navigate to Settings and replay Onboarding Tour
+        // Navigate to Settings -> Tours & Updates and replay Onboarding Tour
         await tester.tap(find.text('الإعدادات'));
         await tester.pumpAndSettle();
 
-        await tester.drag(find.byType(ListView).first, const Offset(0, -480));
+        await tester.tap(find.text('الجولات والتحديثات'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('إعادة الجولة التعريفية الأساسية'));
@@ -328,7 +328,7 @@ void main() {
         await tester.tap(find.text('الإعدادات'));
         await tester.pumpAndSettle();
 
-        await tester.drag(find.byType(ListView).first, const Offset(0, -460));
+        await tester.tap(find.text('الجولات والتحديثات'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('سجل التحديثات ومزايا الإصدارات'));
@@ -594,6 +594,87 @@ void main() {
       );
       expect(merged.length, equals(3));
       expect(merged.last['message'], equals('أضف مهمة'));
+    });
+
+    test('Multiple weekly schedules: date range override, Primary suspension & resumption, overlap & priority, manual override', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(scheduleProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final notifier = container.read(scheduleProvider.notifier);
+
+      // Default primary schedule exists
+      final primary = container.read(scheduleProvider).weeklyProfiles.first;
+      expect(primary.isPrimary, isTrue);
+
+      // Give primary a date range (Jan 1 - Jan 10), then verify its dates are suspended while Primary
+      await notifier.updateWeeklyProfile(
+        primary.copyWith(
+          startDate: DateTime(2026, 1, 1),
+          endDate: DateTime(2026, 1, 10),
+        ),
+      );
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 5, 1))?.id,
+        equals(primary.id),
+      );
+
+      // Add Exams schedule (May 1 - May 15) and Ramadan schedule (May 10 - Jun 5)
+      final exams = await notifier.addWeeklyProfile(
+        name: 'جدول الاختبارات',
+        startDate: DateTime(2026, 5, 1),
+        endDate: DateTime(2026, 5, 15),
+      );
+      final ramadan = await notifier.addWeeklyProfile(
+        name: 'جدول رمضان',
+        startDate: DateTime(2026, 5, 10),
+        endDate: DateTime(2026, 6, 5),
+      );
+
+      // Overlap detection catches Exams overlapping Ramadan
+      final overlaps = notifier.findOverlappingProfiles(
+        DateTime(2026, 5, 10),
+        DateTime(2026, 6, 5),
+        excludeId: ramadan.id,
+      );
+      expect(overlaps.map((p) => p.id), contains(exams.id));
+
+      // On May 12 (overlap), higher priority (lower index: exams) wins
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 5, 12))?.id,
+        equals(exams.id),
+      );
+
+      // Reorder Ramadan above Exams -> Ramadan now wins on May 12
+      final profiles = container.read(scheduleProvider).weeklyProfiles;
+      final ramadanIdx = profiles.indexWhere((p) => p.id == ramadan.id);
+      final examsIdx = profiles.indexWhere((p) => p.id == exams.id);
+      await notifier.reorderWeeklyProfiles(ramadanIdx, examsIdx);
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 5, 12))?.id,
+        equals(ramadan.id),
+      );
+
+      // Make Exams Primary -> old primary's Jan 1-10 date range resumes automatically!
+      await notifier.setPrimaryWeeklyProfile(exams.id);
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 1, 5))?.id,
+        equals(primary.id),
+      );
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 8, 1))?.id,
+        equals(exams.id),
+      );
+
+      // Manual override wins regardless of date; clearing Primary leaves null when no date matches
+      expect(
+        notifier.resolveActiveRoutineForDate(DateTime(2026, 8, 1), manualOverrideId: ramadan.id)?.id,
+        equals(ramadan.id),
+      );
+      await notifier.setPrimaryWeeklyProfile(null);
+      expect(notifier.resolveActiveRoutineForDate(DateTime(2026, 8, 1)), isNull);
     });
   });
 }

@@ -127,6 +127,8 @@ void main() {
       await tester.drag(find.byType(ListView), const Offset(0, -180));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('الذكاء الاصطناعي وأوقات الصلاة'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('إعدادات أوقات وتنبيهات الصلاة'));
       await tester.pumpAndSettle();
 
@@ -181,6 +183,8 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.drag(find.byType(ListView), const Offset(0, -180));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الذكاء الاصطناعي وأوقات الصلاة'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('إعدادات أوقات وتنبيهات الصلاة'));
       await tester.pumpAndSettle();

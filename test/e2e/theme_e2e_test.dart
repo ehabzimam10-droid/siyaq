@@ -204,6 +204,9 @@ void main() {
       await tester.tap(find.text('الإعدادات'));
       await tester.pumpAndSettle();
 
+      await tester.tap(find.text('إدارة الإعدادات العامة'));
+      await tester.pumpAndSettle();
+
       await tester.scrollUntilVisible(
         find.text('إعادة ضبط الإعدادات'),
         300.0,

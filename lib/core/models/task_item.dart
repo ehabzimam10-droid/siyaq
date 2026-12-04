@@ -8,6 +8,7 @@ class TaskItem {
   final String taskType; // 'single_date', 'weekly_routine', 'template', 'ramadan'
   final int? weekday; // 1 (Mon) - 7 (Sun). Used for weekly_routine and ramadan
   final String? templateId; // Used if taskType == 'template'
+  final String? routineId; // Used if taskType == 'weekly_routine' (defaults to 'default_weekly')
 
   final bool isSleepTime;
   final String prayerReaction; // 'shift', 'pause', 'cancel'
@@ -28,6 +29,7 @@ class TaskItem {
     this.taskType = 'single_date',
     this.weekday,
     this.templateId,
+    this.routineId,
     this.isSleepTime = false,
     this.prayerReaction = 'shift',
     this.isFlexible = true,
@@ -46,6 +48,7 @@ class TaskItem {
     String? taskType,
     int? weekday,
     String? templateId,
+    String? routineId,
     bool? isSleepTime,
     String? prayerReaction,
     bool? isFlexible,
@@ -63,6 +66,7 @@ class TaskItem {
       taskType: taskType ?? this.taskType,
       weekday: weekday ?? this.weekday,
       templateId: templateId ?? this.templateId,
+      routineId: routineId ?? this.routineId,
       isSleepTime: isSleepTime ?? this.isSleepTime,
       prayerReaction: prayerReaction ?? this.prayerReaction,
       isFlexible: isFlexible ?? this.isFlexible,
@@ -83,6 +87,7 @@ class TaskItem {
       'taskType': taskType,
       'weekday': weekday,
       'templateId': templateId,
+      'routineId': routineId,
       'isSleepTime': isSleepTime,
       'prayerReaction': prayerReaction,
       'isFlexible': isFlexible,
@@ -103,6 +108,7 @@ class TaskItem {
       taskType: json['taskType'] ?? 'single_date',
       weekday: json['weekday'],
       templateId: json['templateId'],
+      routineId: json['routineId'],
       isSleepTime: json['isSleepTime'] ?? false,
       prayerReaction: json['prayerReaction'] ?? 'shift',
       isFlexible: json['isFlexible'] ?? true,

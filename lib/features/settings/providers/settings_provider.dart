@@ -17,6 +17,7 @@ class SiyaqSettings {
   final bool confirmDeleteTasks; // إظهار تنبيه تأكيد الحذف
   final String languageCode; // 'ar' | 'en'
   final bool autoShowWhatsNew;
+  final String? manualActiveRoutineId;
 
   SiyaqSettings({
     required this.geminiApiKey,
@@ -32,6 +33,7 @@ class SiyaqSettings {
     this.confirmDeleteTasks = true,
     this.languageCode = 'ar',
     this.autoShowWhatsNew = true,
+    this.manualActiveRoutineId,
   });
 
   String get activeApiKey {
@@ -90,6 +92,8 @@ class SiyaqSettings {
     bool? confirmDeleteTasks,
     String? languageCode,
     bool? autoShowWhatsNew,
+    String? manualActiveRoutineId,
+    bool clearManualActiveRoutineId = false,
   }) {
     return SiyaqSettings(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
@@ -105,6 +109,9 @@ class SiyaqSettings {
       confirmDeleteTasks: confirmDeleteTasks ?? this.confirmDeleteTasks,
       languageCode: languageCode ?? this.languageCode,
       autoShowWhatsNew: autoShowWhatsNew ?? this.autoShowWhatsNew,
+      manualActiveRoutineId: clearManualActiveRoutineId
+          ? null
+          : (manualActiveRoutineId ?? this.manualActiveRoutineId),
     );
   }
 
@@ -126,6 +133,7 @@ class SiyaqSettings {
       'confirmDeleteTasks': confirmDeleteTasks,
       'languageCode': languageCode,
       'autoShowWhatsNew': autoShowWhatsNew,
+      'manualActiveRoutineId': manualActiveRoutineId,
     };
   }
 }
@@ -144,6 +152,7 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _confirmDeleteTasksKey = 'setting_confirm_delete_tasks';
   static const String _languageCodeKey = 'setting_language_code';
   static const String _autoShowWhatsNewKey = 'setting_auto_show_whats_new';
+  static const String _manualActiveRoutineKey = 'setting_manual_active_routine_id';
 
   @override
   SiyaqSettings build() {
@@ -236,6 +245,7 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       confirmDeleteTasks: prefs.getBool(_confirmDeleteTasksKey) ?? true,
       languageCode: prefs.getString(_languageCodeKey) ?? 'ar',
       autoShowWhatsNew: prefs.getBool(_autoShowWhatsNewKey) ?? true,
+      manualActiveRoutineId: prefs.getString(_manualActiveRoutineKey),
     );
   }
 
@@ -336,6 +346,17 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     state = state.copyWith(autoShowWhatsNew: value);
   }
 
+  Future<void> setManualActiveRoutineId(String? id) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null || id.isEmpty) {
+      await prefs.remove(_manualActiveRoutineKey);
+      state = state.copyWith(clearManualActiveRoutineId: true);
+    } else {
+      await prefs.setString(_manualActiveRoutineKey, id);
+      state = state.copyWith(manualActiveRoutineId: id);
+    }
+  }
+
   Future<void> applySyncedSettings(Map<String, dynamic> map) async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, PrayerConfig> nextConfigs = state.prayerConfigs;
@@ -396,6 +417,21 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.setString(_languageCodeKey, nextLang);
     await prefs.setBool(_autoShowWhatsNewKey, nextWhatsNew);
 
+    final hasManualRoutine = map.containsKey('manualActiveRoutineId');
+    final rawManualRoutine = map['manualActiveRoutineId'];
+    final String? nextManualRoutine = hasManualRoutine
+        ? (rawManualRoutine is String && rawManualRoutine.isNotEmpty
+            ? rawManualRoutine
+            : null)
+        : state.manualActiveRoutineId;
+    if (hasManualRoutine) {
+      if (nextManualRoutine == null) {
+        await prefs.remove(_manualActiveRoutineKey);
+      } else {
+        await prefs.setString(_manualActiveRoutineKey, nextManualRoutine);
+      }
+    }
+
     state = state.copyWith(
       prayerConfigs: nextConfigs,
       isRamadanModeEnabled: nextRamadan,
@@ -406,6 +442,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       autoShowWhatsNew: nextWhatsNew,
       activeAiProvider: nextProvider,
       providerModels: nextModels,
+      manualActiveRoutineId: nextManualRoutine,
+      clearManualActiveRoutineId: hasManualRoutine && nextManualRoutine == null,
     );
   }
 
@@ -423,6 +461,7 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_confirmDeleteTasksKey);
     await prefs.remove(_languageCodeKey);
     await prefs.remove(_autoShowWhatsNewKey);
+    await prefs.remove(_manualActiveRoutineKey);
 
     final defaultConfigs = {
       'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),
