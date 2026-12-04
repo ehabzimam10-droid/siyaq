@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siyaq/features/tours/app_release_registry.dart';
 import 'package:siyaq/core/theme/colors.dart';
 import 'package:siyaq/features/dashboard/providers/schedule_provider.dart';
 import 'package:siyaq/features/home/screens/home_screen.dart';
@@ -16,7 +17,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       'tour_onboarding_seen': true,
-      'last_seen_app_version': '2.0.0',
+      'last_seen_app_version': AppReleaseRegistry.currentVersion,
     });
   });
 
@@ -122,7 +123,7 @@ void main() {
     testWidgets('T2.F2.1: Theme state is persisted in SharedPreferences and loaded correctly on subsequent app boots', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({
         'tour_onboarding_seen': true,
-        'last_seen_app_version': '2.0.0',
+        'last_seen_app_version': AppReleaseRegistry.currentVersion,
         'setting_theme_mode': 'dark',
       });
 

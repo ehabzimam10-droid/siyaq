@@ -36,7 +36,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -86,6 +86,31 @@ void main() {
       expect(syncMap.containsKey('customEndpoints'), isFalse);
       expect(syncMap['languageCode'], equals('en'));
       expect(syncMap['autoShowWhatsNew'], isTrue);
+      expect(syncMap['activeAiProvider'], equals('gemini'));
+      expect(syncMap['providerModels'], equals({'gemini': 'gemini-3.7-flash'}));
+    });
+
+    test('Legacy 1.0.x upgrade skips welcome tour; fresh install does not', () async {
+      SharedPreferences.setMockInitialValues({'siyaq_tasks_v2': '[]'});
+      final upgraded = await SharedPreferences.getInstance();
+      expect(TourController.isLegacyUpgrade(upgraded), isTrue);
+      expect(
+        AppReleaseRegistry.missedReleasesChronological(
+          TourController.legacyBaselineVersion,
+        ).map((r) => r.version),
+        contains(AppReleaseRegistry.currentVersion),
+      );
+
+      SharedPreferences.setMockInitialValues({'cached_lat_lng': '21.4,39.8'});
+      final fresh = await SharedPreferences.getInstance();
+      expect(TourController.isLegacyUpgrade(fresh), isFalse);
+
+      SharedPreferences.setMockInitialValues({
+        'siyaq_tasks_v2': '[]',
+        'tour_onboarding_seen': true,
+      });
+      final already = await SharedPreferences.getInstance();
+      expect(TourController.isLegacyUpgrade(already), isFalse);
     });
 
     test('CloudSyncService merge deduplicates identical tasks and preserves distinct ones', () {
@@ -195,7 +220,7 @@ void main() {
         await initTestLocale();
         SharedPreferences.setMockInitialValues({
           'tour_onboarding_seen': true,
-          'last_seen_app_version': '2.0.0',
+          'last_seen_app_version': AppReleaseRegistry.currentVersion,
         });
 
         await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -278,7 +303,7 @@ void main() {
         await initTestLocale();
         SharedPreferences.setMockInitialValues({
           'tour_onboarding_seen': true,
-          'last_seen_app_version': '2.0.0',
+          'last_seen_app_version': AppReleaseRegistry.currentVersion,
         });
 
         await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -306,7 +331,10 @@ void main() {
         await tester.tap(find.text('سجل التحديثات ومزايا الإصدارات'));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('عرض جولة لهذا التحديث').first);
+        final tourBtn = find.text('عرض جولة لهذا التحديث').first;
+        await tester.ensureVisible(tourBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(tourBtn);
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 1));
         await tester.pumpAndSettle();

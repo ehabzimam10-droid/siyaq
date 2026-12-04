@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:siyaq/features/tours/app_release_registry.dart';
 import 'package:siyaq/features/dashboard/providers/schedule_provider.dart';
 import 'package:siyaq/main.dart';
 import 'e2e/helpers/test_helper.dart';
@@ -14,7 +15,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({
       'tour_onboarding_seen': true,
-      'last_seen_app_version': '2.0.0',
+      'last_seen_app_version': AppReleaseRegistry.currentVersion,
     });
   });
 

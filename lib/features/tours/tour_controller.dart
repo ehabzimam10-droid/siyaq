@@ -20,6 +20,36 @@ class TourController {
 
   static bool get isRunning => _isRunning;
 
+  /// Storage keys written only by user actions in pre-tour builds (<= 1.0.2).
+  /// Their presence means the app was upgraded, not freshly installed.
+  static const List<String> legacyInstallKeys = [
+    'siyaq_tasks_v2',
+    'siyaq_templates_v2',
+    'meeqaf_active_tab_index',
+    'selected_user_avatar_idx',
+    'setting_gemini_key',
+    'setting_openai_key',
+    'setting_api_keys_map',
+    'setting_active_ai_provider',
+    'setting_provider_models',
+    'setting_custom_endpoints',
+    'setting_prayer_configs',
+    'setting_ramadan_mode',
+    'setting_theme_mode',
+    'setting_calc_method',
+    'setting_confirm_delete_tasks',
+  ];
+
+  /// Last release shipped before the tour system existed.
+  static const String legacyBaselineVersion = '1.0.2';
+
+  /// Returns true when prefs show an upgrade from a pre-tour build.
+  static bool isLegacyUpgrade(SharedPreferences prefs) {
+    if (prefs.getBool(onboardingSeenKey) != null) return false;
+    if (prefs.getString(lastSeenVersionKey) != null) return false;
+    return legacyInstallKeys.any(prefs.containsKey);
+  }
+
   static void _cancelSettleTimers() {
     for (final timer in _settleTimers) {
       timer.cancel();
@@ -48,6 +78,13 @@ class TourController {
     if (!context.mounted || _isRunning) return;
 
     final prefs = await SharedPreferences.getInstance();
+
+    // Upgrade from a pre-tour build: skip the welcome tour and show What's New.
+    if (isLegacyUpgrade(prefs)) {
+      await prefs.setBool(onboardingSeenKey, true);
+      await prefs.setString(lastSeenVersionKey, legacyBaselineVersion);
+    }
+
     final onboardingSeen = prefs.getBool(onboardingSeenKey) ?? false;
     final lastSeenVersion = prefs.getString(lastSeenVersionKey);
 

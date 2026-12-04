@@ -111,7 +111,14 @@ class SiyaqSettings {
   /// Exports ONLY non-secret user preferences for cloud sync.
   /// Strictly excludes `geminiApiKey`, `openaiApiKey`, `apiKeys`, and `customEndpoints`.
   Map<String, dynamic> toSyncMap() {
+    final safeProvider = activeAiProvider.length <= 50 ? activeAiProvider : 'gemini';
+    final safeModels = <String, String>{
+      for (final e in providerModels.entries.take(20))
+        if (e.key.length <= 50 && e.value.length <= 200) e.key: e.value,
+    };
     return {
+      'activeAiProvider': safeProvider,
+      'providerModels': safeModels,
       'prayerConfigs': prayerConfigs.map((k, v) => MapEntry(k, v.toJson())),
       'isRamadanModeEnabled': isRamadanModeEnabled,
       'themeMode': themeMode,
@@ -367,6 +374,20 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     final nextWhatsNew = map['autoShowWhatsNew'] is bool
         ? map['autoShowWhatsNew'] as bool
         : state.autoShowWhatsNew;
+    final rawProvider = map['activeAiProvider'];
+    final nextProvider = (rawProvider is String && rawProvider.isNotEmpty)
+        ? rawProvider
+        : state.activeAiProvider;
+    Map<String, String> nextModels = state.providerModels;
+    if (map['providerModels'] is Map) {
+      nextModels = {
+        ...state.providerModels,
+        ...Map<String, dynamic>.from(map['providerModels'] as Map)
+            .map((k, v) => MapEntry(k, v.toString())),
+      };
+      await prefs.setString(_providerModelsKey, jsonEncode(nextModels));
+    }
+    await prefs.setString(_activeAiProviderKey, nextProvider);
 
     await prefs.setBool(_ramadanModeKey, nextRamadan);
     await prefs.setString(_themeModeKey, nextTheme);
@@ -383,6 +404,8 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       confirmDeleteTasks: nextConfirmDelete,
       languageCode: nextLang,
       autoShowWhatsNew: nextWhatsNew,
+      activeAiProvider: nextProvider,
+      providerModels: nextModels,
     );
   }
 

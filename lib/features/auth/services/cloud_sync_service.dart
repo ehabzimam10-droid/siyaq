@@ -321,6 +321,8 @@ class CloudSyncController extends Notifier<SyncStatus> {
               prev.isRamadanModeEnabled != next.isRamadanModeEnabled ||
               prev.confirmDeleteTasks != next.confirmDeleteTasks ||
               prev.autoShowWhatsNew != next.autoShowWhatsNew ||
+              prev.activeAiProvider != next.activeAiProvider ||
+              !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
         _scheduleAutoPush();
       }

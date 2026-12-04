@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:siyaq/features/tours/app_release_registry.dart';
 import 'package:siyaq/core/widgets/floating_app_bar.dart';
 import 'package:siyaq/core/widgets/liquid_orb_fab.dart';
 import 'package:siyaq/core/widgets/solarium_glass_container.dart';
@@ -21,7 +22,7 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({
       'tour_onboarding_seen': true,
-      'last_seen_app_version': '2.0.0',
+      'last_seen_app_version': AppReleaseRegistry.currentVersion,
     });
   });
 
@@ -270,7 +271,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('تطبيق ميقاف (Meeqaf)'), findsOneWidget);
-      expect(find.textContaining('الإصدار 2.0.0'), findsOneWidget);
+      expect(find.textContaining('الإصدار ${AppReleaseRegistry.currentVersion}'), findsOneWidget);
 
       await tester.tap(find.text('الرئيسية'));
       await tester.pumpAndSettle();

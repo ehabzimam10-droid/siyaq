@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.0.0';
+  static const String currentVersion = '2.0.1';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -153,6 +153,22 @@ class AppReleaseRegistry {
           descEn:
               'Browse every past release, replay feature tours for specific updates, or restart the welcome walkthrough anytime.',
         ),
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.0.1',
+      buildNumber: 5,
+      titleAr: 'حفظ إعداداتك في حسابك وتحسين جولة التحديث',
+      titleEn: 'Settings Saved to Your Account & Better Update Tour',
+      bulletsAr: [
+        'حفظ جميع إعداداتك في حسابك بما فيها مزود الذكاء الاصطناعي والنموذج المختار، لتجدها كما هي على أي جهاز تسجل منه.',
+        'تبقى مفاتيح الذكاء الاصطناعي وروابط الخوادم الخاصة محفوظة على جهازك فقط لخصوصيتك.',
+        'عند التحديث من إصدار قديم تظهر لك مزايا التحديث الجديد بدلاً من جولة البداية.',
+      ],
+      bulletsEn: [
+        'All your settings, including your AI provider and chosen model, are now saved to your account on every device.',
+        'AI keys and private server links still stay only on your device for privacy.',
+        'Updating from an older version now shows what is new instead of the first-time welcome tour.',
       ],
     ),
   ];

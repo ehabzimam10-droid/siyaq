@@ -19,4 +19,6 @@
 - Always run `flutter` / Gradle commands from the ASCII directory junction `C:\meeqaf` (Dart AOT and Gradle fail on Arabic paths on Windows).
 - Keep Android `applicationId` (`com.siyaq.siyaq`) and the GitHub repository slug (`siyaq`) unchanged so in-place OTA updates continue working without losing user data.
 - Atomic release order: push code -> create draft GitHub Release -> upload `Meeqaf-release.apk` (using forward slashes in `curl.exe`) -> publish release (`draft: false`) -> update and push `version.json` & `web/version.json`.
+- **BOTH** root `version.json` (primary OTA source the APK reads via raw.githubusercontent.com) **AND** `web/version.json` (Vercel fallback) MUST be updated identically in every release. After pushing, verify live: `https://raw.githubusercontent.com/ehabzimam10-droid/siyaq/main/version.json` AND `https://meeqaf.vercel.app/version.json` both show the new `build_number` (raw GitHub caches up to 5 min).
+- Any new device-stored setting must be added to cloud sync (`toSyncMap`, `applySyncedSettings`, sync listener, and `firestore.rules` allow-list) unless it is an API key or custom endpoint.
 - Do not modify or commit `.github/workflows/` unless the GitHub token explicitly has `workflow` scope.
