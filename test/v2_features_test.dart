@@ -12,6 +12,9 @@ import 'package:siyaq/core/theme/theme.dart';
 import 'package:siyaq/core/widgets/avatar_widget.dart';
 import 'package:siyaq/core/widgets/meeqaf_avatars.dart';
 import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
+import 'package:siyaq/core/widgets/weekday_multi_selector.dart';
+import 'package:siyaq/features/assistant/providers/ai_chat_provider.dart';
+import 'package:siyaq/features/settings/screens/weekly_schedule_manager.dart';
 import 'package:siyaq/features/auth/providers/user_profile_provider.dart';
 import 'package:siyaq/features/auth/screens/profile_screen.dart';
 import 'package:siyaq/features/auth/screens/sign_in_screen.dart';
@@ -36,7 +39,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -331,6 +334,11 @@ void main() {
         await tester.tap(find.text('سجل التحديثات ومزايا الإصدارات'));
         await tester.pumpAndSettle();
 
+        await tester.scrollUntilVisible(
+          find.text('عرض جولة لهذا التحديث'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
         final tourBtn = find.text('عرض جولة لهذا التحديث').first;
         await tester.ensureVisible(tourBtn);
         await tester.pumpAndSettle();
@@ -387,10 +395,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Clean Profile screen: NO inline TextFields (login form & name form removed), Hero button present
+        // 1. Clean Profile screen: NO inline TextFields, Hero button present, Avatar Studio hidden until avatar tapped
         expect(tester.takeException(), isNull);
         expect(find.byType(TextField), findsNothing);
         expect(find.text('تسجيل الدخول والمزامنة'), findsOneWidget);
+        expect(find.text('استوديو الأفاتارات (50 تصميماً فنياً)'), findsNothing);
+
+        // Tap avatar to open Avatar Studio bottom sheet, then close it
+        await tester.tap(find.byType(MeeqafAvatarPreview).first);
+        await tester.pumpAndSettle();
+        expect(find.text('استوديو الأفاتارات (50 تصميماً فنياً)'), findsOneWidget);
+        await tester.tap(find.byIcon(Icons.close_rounded));
+        await tester.pumpAndSettle();
+        expect(find.text('استوديو الأفاتارات (50 تصميماً فنياً)'), findsNothing);
 
         // 2. Edit button opens frosted sheet for Name + Bio
         await tester.tap(find.byIcon(Icons.edit_outlined));
@@ -480,6 +497,103 @@ void main() {
       final vectorRestored = container.read(userProfileProvider);
       expect(vectorRestored.avatarIndex, equals(12));
       expect(vectorRestored.customAvatarBase64, isNull);
+    });
+
+    testWidgets(
+      'WeeklyScheduleManager supports multi-day add, copy single task to chosen days, and clear day',
+      (WidgetTester tester) async {
+        await initTestLocale();
+        SharedPreferences.setMockInitialValues({});
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              locale: Locale('ar'),
+              supportedLocales: [Locale('ar'), Locale('en')],
+              localizationsDelegates: [
+                AppLocalizations.delegate,
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+              ],
+              home: WeeklyScheduleManager(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap Add Routine button on empty day
+        await tester.tap(find.text('إضافة مهمة روتينية'));
+        await tester.pumpAndSettle();
+
+        // Select Workdays preset (5 days: Sun-Thu) and save a new routine
+        expect(find.byType(WeekdayMultiSelector), findsOneWidget);
+        await tester.tap(find.text('أيام العمل'));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(TextField).first, 'قراءة ورد القرآن');
+        final saveBtn = find.text('حفظ المهمة في ميقاف');
+        await tester.ensureVisible(saveBtn);
+        await tester.tap(saveBtn);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+
+        // Switch to Sunday (الأحد) and verify the task exists + Copy single task button works
+        final sunTab = find.textContaining('الأحد').first;
+        await tester.ensureVisible(sunTab);
+        await tester.pumpAndSettle();
+        await tester.tap(sunTab);
+        await tester.pumpAndSettle();
+        expect(find.text('قراءة ورد القرآن'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.copy_all_rounded).first);
+        await tester.pumpAndSettle();
+        expect(find.text('نسخ المهمة لأيام أخرى'), findsOneWidget);
+
+        // Copy to Friday (الجمعة)
+        await tester.tap(find.text('الجمعة').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('نسخ للمختارة'));
+        await tester.pumpAndSettle();
+
+        // Verify Friday now has (1)
+        expect(find.text('الجمعة (1)'), findsOneWidget);
+      },
+    );
+
+    test('AiChatNotifier persists messages locally and CloudSyncService.mergeAiChat deduplicates cleanly', () async {
+      SharedPreferences.setMockInitialValues({});
+      final c1 = ProviderContainer();
+      addTearDown(c1.dispose);
+
+      await c1.read(aiChatProvider.notifier).addMessage('user', 'رتب يومي');
+      await c1.read(aiChatProvider.notifier).addMessage('model', 'تم ترتيب جدولك');
+
+      // Re-instantiate container to confirm SharedPreferences persistence
+      final c2 = ProviderContainer();
+      addTearDown(c2.dispose);
+      c2.read(aiChatProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final restored = c2.read(aiChatProvider);
+      expect(restored.length, equals(2));
+      expect(restored[0]['message'], equals('رتب يومي'));
+      expect(restored[1]['message'], equals('تم ترتيب جدولك'));
+
+      final merged = CloudSyncService.mergeAiChat(
+        [
+          {'role': 'user', 'message': 'رتب يومي'},
+          {'role': 'user', 'message': 'أضف مهمة'},
+        ],
+        [
+          {'role': 'user', 'message': 'رتب يومي'},
+          {'role': 'model', 'message': 'تم ترتيب جدولك'},
+        ],
+      );
+      expect(merged.length, equals(3));
+      expect(merged.last['message'], equals('أضف مهمة'));
     });
   });
 }

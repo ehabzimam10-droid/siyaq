@@ -61,7 +61,7 @@ rules_version = '2';
 // Document ID: {chunkId} (1..128 chars)
 // Fields:
 //   - uid: string (required, == userId, immutable)
-//   - chunkType: string (required, in ['tasks', 'routines', 'templates', 'single_date', 'weekly_routine', 'ramadan', 'special_day', 'schedule'])
+//   - chunkType: string (required, in ['tasks', 'routines', 'templates', 'single_date', 'weekly_routine', 'ramadan', 'special_day', 'schedule', 'ai_chat'])
 //   - chunkIndex: int (optional, 0..1000)
 //   - totalChunks: int (optional, 1..1000)
 //   - items: list (optional, <= 500 items)
@@ -399,7 +399,8 @@ service cloud.firestore {
           'weekly_routine',
           'ramadan',
           'special_day',
-          'schedule'
+          'schedule',
+          'ai_chat'
         ] &&
         (!('chunkIndex' in data) ||
           (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 1000)) &&

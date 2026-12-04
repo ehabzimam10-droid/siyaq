@@ -133,14 +133,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.dispose();
   }
 
-  Widget _buildActiveScreen() {
+  Widget _buildActiveScreen({required bool isKeyboardOpen}) {
     switch (_currentIndex) {
       case 0:
         return DashboardScreen(scrollController: _scrollControllers[0]);
       case 1:
         return CalendarScreen(scrollController: _scrollControllers[1]);
       case 2:
-        return AssistantScreen(scrollController: _scrollControllers[2]);
+        return AssistantScreen(
+          scrollController: _scrollControllers[2],
+          isKeyboardOpen: isKeyboardOpen,
+        );
       case 3:
         return SettingsScreen(
           scrollController: _scrollControllers[3],
@@ -192,13 +195,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _ => ThemeMode.system,
     };
 
+    final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 50;
+
     return FluidThemeTransition(
       themeMode: currentThemeMode,
       child: FluidBackground(
         isDark: isDark,
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          extendBody: true,
+          extendBody: !isKeyboardOpen,
           body: LayoutBuilder(
             builder: (context, constraints) {
               final screenWidth = constraints.maxWidth;
@@ -216,7 +221,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
               return Stack(
                 children: [
-                  _buildActiveScreen(),
+                  _buildActiveScreen(isKeyboardOpen: isKeyboardOpen),
                   Positioned(
                     top: 0,
                     left: 0,
@@ -304,8 +309,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               );
             },
           ),
-          bottomNavigationBar: FloatingBottomBar(
-            selectedIndex: _currentIndex,
+          bottomNavigationBar: isKeyboardOpen
+              ? null
+              : FloatingBottomBar(
+                  selectedIndex: _currentIndex,
             items: [
               FloatingBottomBarItem(
                 icon: Icons.grid_view_rounded,

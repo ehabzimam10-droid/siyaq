@@ -231,7 +231,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         )
         .length;
 
-    final categoryAvatars = MeeqafAvatars.byCategory(_selectedCategory);
     final primaryAccent =
         isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
 
@@ -268,12 +267,49 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            MeeqafAvatarPreview(
-                              avatarIndex: profile.avatarIndex,
-                              customAvatarBase64: profile.customAvatarBase64,
-                              size: 72,
-                              borderColor: primaryAccent,
-                              borderWidth: 2.5,
+                            Tooltip(
+                              message: l10n.profileAvatarSectionTitle,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(42),
+                                onTap: _showAvatarStudioSheet,
+                                child: Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    MeeqafAvatarPreview(
+                                      avatarIndex: profile.avatarIndex,
+                                      customAvatarBase64:
+                                          profile.customAvatarBase64,
+                                      size: 72,
+                                      borderColor: primaryAccent,
+                                      borderWidth: 2.5,
+                                    ),
+                                    PositionedDirectional(
+                                      end: -2,
+                                      bottom: -2,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(5),
+                                        decoration: BoxDecoration(
+                                          color: primaryAccent,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: isDark
+                                                ? const Color(0xFF0F172A)
+                                                : Colors.white,
+                                            width: 2,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          Icons.camera_alt_rounded,
+                                          size: 12,
+                                          color: isDark
+                                              ? const Color(0xFF0F172A)
+                                              : Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                             const SizedBox(width: 14),
                             Expanded(
@@ -655,114 +691,185 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-                  // 3. 50-Avatar Studio + Custom Photo Upload
-                  SolariumGlassContainer(
-                    padding: const EdgeInsets.all(18),
-                    borderRadius: 24,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          l10n.profileAvatarSectionTitle,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.bold,
-                            color: isDark
-                                ? Colors.white
-                                : const Color(0xFF0F172A),
+  /// Opens the 50-avatar & custom photo picker sheet when tapping the avatar.
+  Future<void> _showAvatarStudioSheet() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final primaryAccent =
+        isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) => Consumer(
+          builder: (ctx, sheetRef, _) {
+            final l10n = ctx.l10n;
+            final profile = sheetRef.watch(userProfileProvider);
+            final categoryAvatars = MeeqafAvatars.byCategory(_selectedCategory);
+
+            return DraggableScrollableSheet(
+              initialChildSize: 0.72,
+              minChildSize: 0.45,
+              maxChildSize: 0.92,
+              expand: false,
+              builder: (_, scrollCtrl) {
+                return Container(
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFA0E1524) : Colors.white,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(28),
+                    ),
+                    border: Border.all(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : const Color(0xFFE2E8F0),
+                    ),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: isDark ? Colors.white24 : Colors.black12,
+                            borderRadius: BorderRadius.circular(4),
                           ),
                         ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            OutlinedButton.icon(
-                              onPressed:
-                                  _isUploadingAvatar ? null : _uploadCustomAvatar,
-                              icon: _isUploadingAvatar
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(
-                                      Icons.add_photo_alternate_outlined,
-                                      size: 18,
-                                    ),
-                              label: Text(l10n.profileUploadPhotoBtn),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: isDark
-                                    ? SiyaqColors.accentGold
-                                    : const Color(0xFFB45309),
-                                side: BorderSide(
-                                  color: primaryAccent.withOpacity(0.55),
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l10n.profileAvatarSectionTitle,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
                               ),
                             ),
-                            if (profile.customAvatarBase64 != null)
-                              TextButton.icon(
-                                onPressed: () => ref
-                                    .read(userProfileProvider.notifier)
-                                    .setCustomAvatarBase64(null),
-                                icon: const Icon(
-                                  Icons.auto_awesome_rounded,
-                                  size: 17,
-                                ),
-                                label: Text(l10n.profileRemovePhotoBtn),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: AvatarCategory.values.map((cat) {
-                              final selected = _selectedCategory == cat;
-                              return Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  end: 8,
-                                ),
-                                child: ChoiceChip(
-                                  label: Text(_categoryLabel(context, cat)),
-                                  selected: selected,
-                                  selectedColor: isDark
-                                      ? SiyaqColors.accentGold
-                                      : const Color(0xFFB45309),
-                                  backgroundColor: isDark
-                                      ? const Color(0xFF1E293B)
-                                      : const Color(0xFFF1F5F9),
-                                  labelStyle: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: selected
-                                        ? FontWeight.bold
-                                        : FontWeight.w500,
-                                    color: selected
-                                        ? (isDark
-                                            ? const Color(0xFF0F172A)
-                                            : Colors.white)
-                                        : (isDark
-                                            ? Colors.white70
-                                            : const Color(0xFF334155)),
-                                  ),
-                                  onSelected: (_) {
-                                    setState(() => _selectedCategory = cat);
-                                  },
-                                ),
-                              );
-                            }).toList(),
                           ),
+                          IconButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              color: isDark
+                                  ? Colors.white70
+                                  : const Color(0xFF475569),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: _isUploadingAvatar
+                                ? null
+                                : () async {
+                                    await _uploadCustomAvatar();
+                                  },
+                            icon: _isUploadingAvatar
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 18,
+                                  ),
+                            label: Text(l10n.profileUploadPhotoBtn),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: isDark
+                                  ? SiyaqColors.accentGold
+                                  : const Color(0xFFB45309),
+                              side: BorderSide(
+                                color: primaryAccent.withValues(alpha: 0.55),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                          if (profile.customAvatarBase64 != null)
+                            TextButton.icon(
+                              onPressed: () => sheetRef
+                                  .read(userProfileProvider.notifier)
+                                  .setCustomAvatarBase64(null),
+                              icon: const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 17,
+                              ),
+                              label: Text(l10n.profileRemovePhotoBtn),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: AvatarCategory.values.map((cat) {
+                            final selected = _selectedCategory == cat;
+                            return Padding(
+                              padding: const EdgeInsetsDirectional.only(end: 8),
+                              child: ChoiceChip(
+                                label: Text(_categoryLabel(ctx, cat)),
+                                selected: selected,
+                                selectedColor: isDark
+                                    ? SiyaqColors.accentGold
+                                    : const Color(0xFFB45309),
+                                backgroundColor: isDark
+                                    ? const Color(0xFF1E293B)
+                                    : const Color(0xFFF1F5F9),
+                                labelStyle: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? (isDark
+                                          ? const Color(0xFF0F172A)
+                                          : Colors.white)
+                                      : (isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF334155)),
+                                ),
+                                onSelected: (_) {
+                                  if (mounted) {
+                                    setState(() => _selectedCategory = cat);
+                                  }
+                                  setSheetState(() {});
+                                },
+                              ),
+                            );
+                          }).toList(),
                         ),
-                        const SizedBox(height: 14),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
+                      ),
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: GridView.builder(
+                          controller: scrollCtrl,
                           gridDelegate:
                               const SliverGridDelegateWithMaxCrossAxisExtent(
                             maxCrossAxisExtent: 68,
@@ -770,7 +877,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             crossAxisSpacing: 12,
                           ),
                           itemCount: categoryAvatars.length,
-                          itemBuilder: (ctx, i) {
+                          itemBuilder: (_, i) {
                             final spec = categoryAvatars[i];
                             final isSelected =
                                 profile.customAvatarBase64 == null &&
@@ -780,7 +887,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               label: 'Avatar ${spec.index + 1}',
                               child: InkWell(
                                 borderRadius: BorderRadius.circular(40),
-                                onTap: () => ref
+                                onTap: () => sheetRef
                                     .read(userProfileProvider.notifier)
                                     .setAvatarIndex(spec.index),
                                 child: AnimatedContainer(
@@ -804,15 +911,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                             );
                           },
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+                );
+              },
+            );
+          },
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

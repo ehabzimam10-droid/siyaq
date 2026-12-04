@@ -6,6 +6,7 @@ import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/clone_conflict_dialog.dart';
+import '../../../core/widgets/weekday_multi_selector.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../dashboard/widgets/task_addition_sheet.dart';
 import '../../../core/models/task_item.dart';
@@ -60,6 +61,7 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
           initialDate: DateTime.now(),
           allowedTaskType: 'weekly_routine',
           fixedWeekday: weekday,
+          allowMultiWeekdaySelection: true,
         );
       },
     );
@@ -81,24 +83,426 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
     );
   }
 
-  String _weekdayLabel(BuildContext context, int weekday) {
-    final l10n = context.l10n;
-    switch (weekday) {
-      case 1:
-        return l10n.dayMonday;
-      case 2:
-        return l10n.dayTuesday;
-      case 3:
-        return l10n.dayWednesday;
-      case 4:
-        return l10n.dayThursday;
-      case 5:
-        return l10n.dayFriday;
-      case 6:
-        return l10n.daySaturday;
-      case 7:
-      default:
-        return l10n.daySunday;
+  String _weekdayLabel(BuildContext context, int weekday) =>
+      WeekdayMultiSelector.labelFor(context, weekday);
+
+  /// Copies a single routine task to one or more user-selected weekdays.
+  void _showCopySingleTaskDialog(TaskItem task, int sourceWeekday) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = context.isArabic;
+    Set<int> targetDays = {};
+    bool skipConflicts = true;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final timeStr =
+                '${task.startTime.hour.toString().padLeft(2, '0')}:${task.startTime.minute.toString().padLeft(2, '0')} - ${task.endTime.hour.toString().padLeft(2, '0')}:${task.endTime.minute.toString().padLeft(2, '0')}';
+
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              title: Text(
+                isAr ? 'نسخ المهمة لأيام أخرى' : 'Copy Task to Other Days',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isDark
+                              ? Colors.white12
+                              : const Color(0xFFE2E8F0),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            task.title,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 14.5,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            timeStr,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: isDark
+                                  ? Colors.white60
+                                  : const Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      isAr
+                          ? 'اختر الأيام المستهدفة (${targetDays.length})'
+                          : 'Select target days (${targetDays.length})',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 13,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    WeekdayMultiSelector(
+                      selectedWeekdays: targetDays,
+                      disabledWeekdays: {sourceWeekday},
+                      onChanged: (next) =>
+                          setDialogState(() => targetDays = next),
+                    ),
+                    const SizedBox(height: 10),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      value: skipConflicts,
+                      activeTrackColor: SiyaqColors.accentGold,
+                      title: Text(
+                        isAr
+                            ? 'تخطي اليوم إذا تعارض الوقت'
+                            : 'Skip day on time conflict',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isDark ? Colors.white70 : const Color(0xFF334155),
+                        ),
+                      ),
+                      onChanged: (v) =>
+                          setDialogState(() => skipConflicts = v),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: Text(context.l10n.cancelAction),
+                ),
+                ElevatedButton.icon(
+                  onPressed: targetDays.isEmpty
+                      ? null
+                      : () async {
+                          final notifier = ref.read(scheduleProvider.notifier);
+                          final ordered = WeekdayMultiSelector.orderedWeekdays
+                              .where(targetDays.contains)
+                              .toList();
+                          int copiedDays = 0;
+                          int skippedDays = 0;
+
+                          for (final day in ordered) {
+                            final analysis = notifier.analyzeCloneOperation(
+                              incomingTasks: [task],
+                              targetTaskType: 'weekly_routine',
+                              targetWeekday: day,
+                            );
+                            final nonDup = analysis['nonDuplicateIncoming']
+                                as List<TaskItem>;
+                            final existing = analysis['existingTargetTasks']
+                                as List<TaskItem>;
+                            if (nonDup.isEmpty) {
+                              skippedDays++;
+                              continue;
+                            }
+                            final added = await notifier.executeCloneTasks(
+                              nonDuplicateIncoming: nonDup,
+                              existingTargetTasks: existing,
+                              targetTaskType: 'weekly_routine',
+                              targetWeekday: day,
+                              mode: skipConflicts ? 'skip_conflicts' : 'add_all',
+                            );
+                            if (added > 0) {
+                              copiedDays++;
+                            } else {
+                              skippedDays++;
+                            }
+                          }
+
+                          if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                          if (!mounted) return;
+                          if (copiedDays > 0) {
+                            SiyaqToast.show(
+                              context,
+                              isAr
+                                  ? (skippedDays > 0
+                                      ? 'تم نسخ المهمة إلى $copiedDays أيام (وتخطي $skippedDays لتطابق أو تعارض) 📌'
+                                      : 'تم نسخ المهمة إلى $copiedDays أيام بنجاح! 📌')
+                                  : (skippedDays > 0
+                                      ? 'Copied to $copiedDays days ($skippedDays skipped) 📌'
+                                      : 'Copied task to $copiedDays days! 📌'),
+                              type: SiyaqToastType.success,
+                            );
+                          } else {
+                            SiyaqToast.show(
+                              context,
+                              isAr
+                                  ? 'لم يتم النسخ: المهمة موجودة أو متعارضة في الأيام المختارة'
+                                  : 'Not copied: duplicate or conflicting times on selected days',
+                              type: SiyaqToastType.warning,
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                  label: Text(isAr ? 'نسخ للمختارة' : 'Copy to Selected'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: SiyaqColors.accentGold,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// Copies all routines from [sourceWeekday] to multiple selected target days.
+  void _showPushDayToOthersDialog(
+    int sourceWeekday,
+    List<TaskItem> sourceTasks,
+  ) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = context.isArabic;
+    Set<int> targetDays = {};
+    String mode = 'skip_conflicts';
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+              title: Text(
+                isAr
+                    ? 'تعميم جدول ${_weekdayLabel(context, sourceWeekday)}'
+                    : 'Copy ${_weekdayLabel(context, sourceWeekday)} to Days',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isAr
+                          ? 'اختر الأيام التي تريد نسخ مهام هذا اليوم (${sourceTasks.length}) إليها:'
+                          : 'Select days to copy this day’s ${sourceTasks.length} routines to:',
+                      style: const TextStyle(fontSize: 13.5),
+                    ),
+                    const SizedBox(height: 10),
+                    WeekdayMultiSelector(
+                      selectedWeekdays: targetDays,
+                      disabledWeekdays: {sourceWeekday},
+                      onChanged: (next) =>
+                          setDialogState(() => targetDays = next),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      isAr ? 'عند وجود مهام في اليوم المستهدف:' : 'If target day has tasks:',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 12.5,
+                        color: isDark ? Colors.white70 : const Color(0xFF475569),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SolariumGlassDropdown<String>(
+                      value: mode,
+                      items: [
+                        SolariumDropdownItem(
+                          value: 'skip_conflicts',
+                          label: isAr
+                              ? 'دمج وتخطي المتعارض'
+                              : 'Merge & skip conflicts',
+                        ),
+                        SolariumDropdownItem(
+                          value: 'add_all',
+                          label: isAr
+                              ? 'دمج الكل حتى مع التعارض'
+                              : 'Merge all (keep conflicts)',
+                        ),
+                        SolariumDropdownItem(
+                          value: 'replace',
+                          label: isAr
+                              ? 'استبدال جدول اليوم بالكامل'
+                              : 'Replace target day completely',
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setDialogState(() => mode = val);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: Text(context.l10n.cancelAction),
+                ),
+                ElevatedButton.icon(
+                  onPressed: targetDays.isEmpty
+                      ? null
+                      : () async {
+                          final notifier = ref.read(scheduleProvider.notifier);
+                          final ordered = WeekdayMultiSelector.orderedWeekdays
+                              .where(targetDays.contains)
+                              .toList();
+                          int totalAdded = 0;
+                          int updatedDays = 0;
+
+                          for (final day in ordered) {
+                            final analysis = notifier.analyzeCloneOperation(
+                              incomingTasks: sourceTasks,
+                              targetTaskType: 'weekly_routine',
+                              targetWeekday: day,
+                            );
+                            final nonDup = analysis['nonDuplicateIncoming']
+                                as List<TaskItem>;
+                            final existing = analysis['existingTargetTasks']
+                                as List<TaskItem>;
+                            if (nonDup.isEmpty && mode != 'replace') continue;
+                            final added = await notifier.executeCloneTasks(
+                              nonDuplicateIncoming:
+                                  mode == 'replace' ? sourceTasks : nonDup,
+                              existingTargetTasks: existing,
+                              targetTaskType: 'weekly_routine',
+                              targetWeekday: day,
+                              mode: mode,
+                            );
+                            if (added > 0) {
+                              totalAdded += added;
+                              updatedDays++;
+                            }
+                          }
+
+                          if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                          if (!mounted) return;
+                          SiyaqToast.show(
+                            context,
+                            updatedDays > 0
+                                ? (isAr
+                                    ? 'تم نسخ $totalAdded مهام إلى $updatedDays أيام بنجاح! ✨'
+                                    : 'Copied $totalAdded tasks to $updatedDays days! ✨')
+                                : (isAr
+                                    ? 'الأيام المختارة مطابقة بالفعل'
+                                    : 'Selected days already match'),
+                            type: updatedDays > 0
+                                ? SiyaqToastType.success
+                                : SiyaqToastType.info,
+                          );
+                        },
+                  icon: const Icon(Icons.done_all_rounded, size: 18),
+                  label: Text(isAr ? 'تطبيق على المختارة' : 'Apply to Selected'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: SiyaqColors.accentGold,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _confirmClearDay(int weekday, int count) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = context.isArabic;
+    final dayName = _weekdayLabel(context, weekday);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        title: Text(
+          isAr ? 'مسح جدول $dayName؟' : 'Clear $dayName routines?',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 17,
+            color: isDark ? Colors.white : const Color(0xFF0F172A),
+          ),
+        ),
+        content: Text(
+          isAr
+              ? 'سيتم حذف جميع المهام الروتينية ($count) ليوم $dayName فقط.'
+              : 'All $count routine tasks for $dayName will be removed.',
+          style: TextStyle(
+            color: isDark ? Colors.white70 : const Color(0xFF475569),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(context.l10n.cancelAction),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.redAccent,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: Text(isAr ? 'مسح الكل' : 'Clear All'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      final removed = await ref
+          .read(scheduleProvider.notifier)
+          .clearRoutineForWeekday(weekday);
+      if (mounted && removed > 0) {
+        SiyaqToast.show(
+          context,
+          isAr ? 'تم مسح $removed مهام من يوم $dayName' : 'Cleared $removed tasks from $dayName',
+          type: SiyaqToastType.info,
+        );
+      }
     }
   }
 
@@ -316,14 +720,24 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                 ),
               ),
 
-              // شريط الأيام (Tabs)
+              // شريط الأيام (Tabs) مع عداد المهام لكل يوم
               TabBar(
                 controller: _tabController,
                 isScrollable: true,
                 indicatorColor: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
                 labelColor: isDark ? Colors.white : const Color(0xFF0F172A),
                 unselectedLabelColor: isDark ? Colors.white38 : const Color(0xFF64748B),
-                tabs: _days.map((day) => Tab(text: _weekdayLabel(context, day['value'] as int))).toList(),
+                tabs: _days.map((day) {
+                  final dayVal = day['value'] as int;
+                  final count = scheduleState.allTasks
+                      .where((t) =>
+                          t.taskType == 'weekly_routine' && t.weekday == dayVal)
+                      .length;
+                  final label = _weekdayLabel(context, dayVal);
+                  return Tab(
+                    text: count > 0 ? '$label ($count)' : label,
+                  );
+                }).toList(),
               ),
 
               // محتوى التبويبات
@@ -394,19 +808,53 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              context.isArabic
-                  ? 'المهام الروتينية المجدولة (${tasks.length})'
-                  : 'Scheduled Routines (${tasks.length})',
-              style: TextStyle(
-                fontWeight: FontWeight.bold, 
-                fontSize: 15,
-                color: isDark ? Colors.white : const Color(0xFF0F172A),
+            Expanded(
+              child: Text(
+                context.isArabic
+                    ? 'المهام الروتينية المجدولة (${tasks.length})'
+                    : 'Scheduled Routines (${tasks.length})',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
               ),
             ),
-            IconButton(
-              icon: Icon(Icons.add_circle_outline_rounded, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)),
-              onPressed: () => _openAddTaskForDay(weekday),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.drive_file_move_rtl_rounded,
+                    color: isDark ? SiyaqColors.accentGold : const Color(0xFFB45309),
+                    size: 20,
+                  ),
+                  tooltip: context.isArabic
+                      ? 'تعميم هذا اليوم لأيام أخرى'
+                      : 'Copy this day to other days',
+                  onPressed: () => _showPushDayToOthersDialog(weekday, tasks),
+                ),
+                IconButton(
+                  icon: const Icon(
+                    Icons.delete_sweep_outlined,
+                    color: Colors.redAccent,
+                    size: 20,
+                  ),
+                  tooltip: context.isArabic
+                      ? 'مسح مهام هذا اليوم'
+                      : 'Clear this day',
+                  onPressed: () => _confirmClearDay(weekday, tasks.length),
+                ),
+                IconButton(
+                  icon: Icon(
+                    Icons.add_circle_outline_rounded,
+                    color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                  ),
+                  tooltip: context.l10n.weeklyAddRoutineBtn,
+                  onPressed: () => _openAddTaskForDay(weekday),
+                ),
+              ],
             ),
           ],
         ),
@@ -465,18 +913,31 @@ class _WeeklyScheduleManagerState extends ConsumerState<WeeklyScheduleManager> w
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
+                      icon: Icon(
+                        Icons.copy_all_rounded,
+                        color: isDark ? Colors.lightBlueAccent : const Color(0xFF0284C7),
+                        size: 20,
+                      ),
+                      tooltip: context.isArabic
+                          ? 'نسخ المهمة لأيام أخرى'
+                          : 'Copy task to other days',
+                      onPressed: () => _showCopySingleTaskDialog(task, weekday),
+                    ),
+                    IconButton(
                       icon: Icon(Icons.edit_outlined, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706), size: 20),
-                      tooltip: 'تعديل المهمة الروتينية',
+                      tooltip: context.isArabic ? 'تعديل المهمة الروتينية' : 'Edit routine',
                       onPressed: () => _editTaskForDay(task, weekday),
                     ),
                     IconButton(
                       icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
-                      tooltip: 'حذف المهمة',
+                      tooltip: context.isArabic ? 'حذف المهمة' : 'Delete task',
                       onPressed: () {
                         ref.read(scheduleProvider.notifier).deleteTask(task.id);
                         SiyaqToast.show(
                           context,
-                          'تمت إزالة المهمة الروتينية',
+                          context.isArabic
+                              ? 'تمت إزالة المهمة الروتينية'
+                              : 'Routine task removed',
                           type: SiyaqToastType.info,
                         );
                       },

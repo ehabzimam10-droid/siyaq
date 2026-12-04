@@ -10,14 +10,17 @@ import '../../../core/widgets/siyaq_toast.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../tours/tour_models.dart';
+import '../providers/ai_chat_provider.dart';
 import '../services/ai_service.dart';
 
 class AssistantScreen extends ConsumerStatefulWidget {
   final ScrollController scrollController;
+  final bool isKeyboardOpen;
 
   const AssistantScreen({
     super.key,
     required this.scrollController,
+    this.isKeyboardOpen = false,
   });
 
   @override
@@ -25,26 +28,34 @@ class AssistantScreen extends ConsumerStatefulWidget {
 }
 
 class _AssistantScreenState extends ConsumerState<AssistantScreen> {
-  final List<Map<String, String>> _messages = [];
-  bool _initializedWelcome = false;
-  
   final _textController = TextEditingController();
+  final _inputFocusNode = FocusNode();
   bool _isTyping = false;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initializedWelcome) {
-      _initializedWelcome = true;
-      _messages.add({
-        'role': 'model',
-        'message': context.l10n.assistantWelcome,
-      });
-    }
+  void initState() {
+    super.initState();
+    _inputFocusNode.addListener(() {
+      if (_inputFocusNode.hasFocus) {
+        _scrollToBottom();
+      }
+    });
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.scrollController.hasClients) return;
+      widget.scrollController.animateTo(
+        widget.scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
   void dispose() {
+    _inputFocusNode.dispose();
     _textController.dispose();
     super.dispose();
   }
@@ -55,10 +66,16 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     if (userMessage.isEmpty) return;
 
     _textController.clear();
+    final chatNotifier = ref.read(aiChatProvider.notifier);
+    final historyBeforeSend = List<Map<String, String>>.from(
+      ref.read(aiChatProvider),
+    );
+    await chatNotifier.addMessage('user', userMessage);
+    if (!mounted) return;
     setState(() {
-      _messages.add({'role': 'user', 'message': userMessage});
       _isTyping = true;
     });
+    _scrollToBottom();
 
     final settings = ref.read(settingsProvider);
     final selectedDate = ref.read(selectedDateProvider);
@@ -68,13 +85,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
     final prayers = prayersAsync.value;
     
     if (prayers == null) {
-      setState(() {
-        _messages.add({
-          'role': 'model',
-          'message': context.l10n.assistantLoadPrayerFirst,
-        });
-        _isTyping = false;
-      });
+      await chatNotifier.addMessage('model', context.l10n.assistantLoadPrayerFirst);
+      if (mounted) {
+        setState(() => _isTyping = false);
+        _scrollToBottom();
+      }
       return;
     }
 
@@ -92,17 +107,22 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
       model: model,
       customEndpoint: endpoint,
       message: userMessage,
-      chatHistory: _messages.sublist(0, _messages.length - 1), // استبعاد الرسالة الحالية
+      chatHistory: [
+        {'role': 'model', 'message': context.l10n.assistantWelcome},
+        ...historyBeforeSend,
+      ],
       prayers: prayers,
       currentTasks: currentTasks,
       prayerConfigs: settings.prayerConfigs,
       isArabic: settings.languageCode != 'en',
     );
 
+    await chatNotifier.addMessage('model', response);
+    if (!mounted) return;
     setState(() {
-      _messages.add({'role': 'model', 'message': response});
       _isTyping = false;
     });
+    _scrollToBottom();
 
     // فحص إذا كان هناك كود JSON في الرد لتنفيذه تلقائياً
     _checkForAgentCommands(response, selectedDate);
@@ -193,6 +213,11 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final storedMessages = ref.watch(aiChatProvider);
+    final displayMessages = <Map<String, String>>[
+      {'role': 'model', 'message': context.l10n.assistantWelcome},
+      ...storedMessages,
+    ];
 
     return Container(
       color: Colors.transparent,
@@ -211,9 +236,9 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                   right: 20.0,
                   bottom: 20.0,
                 ),
-                itemCount: _messages.length + (_isTyping ? 1 : 0),
+                itemCount: displayMessages.length + (_isTyping ? 1 : 0),
                 itemBuilder: (context, index) {
-                  if (index == _messages.length) {
+                  if (index == displayMessages.length) {
                     // مؤشر الكتابة للذكاء الاصطناعي
                     return Align(
                       alignment: Alignment.centerRight,
@@ -230,7 +255,7 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
                     );
                   }
 
-                  final message = _messages[index];
+                  final message = displayMessages[index];
                   final isUser = message['role'] == 'user';
 
                   return Align(
@@ -266,18 +291,43 @@ class _AssistantScreenState extends ConsumerState<AssistantScreen> {
             ),
 
             // صندوق الكتابة
-            Padding(
-              padding: const EdgeInsets.only(left: 20, right: 20, bottom: 105),
+            AnimatedPadding(
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                bottom: widget.isKeyboardOpen ? 12 : 105,
+              ),
               child: TourTarget(
                 id: TourTargetId.assistantInput,
                 child: Row(
                   children: [
+                    if (storedMessages.isNotEmpty) ...[
+                      IconButton(
+                        tooltip: context.isArabic ? 'مسح المحادثة' : 'Clear chat',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () async {
+                          await ref.read(aiChatProvider.notifier).clearHistory();
+                        },
+                        icon: Icon(
+                          Icons.delete_sweep_outlined,
+                          size: 20,
+                          color: isDark ? Colors.white54 : const Color(0xFF64748B),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                    ],
                     Expanded(
                       child: SolariumGlassContainer(
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                         borderRadius: 24,
                         child: TextField(
                           controller: _textController,
+                          focusNode: _inputFocusNode,
+                          minLines: 1,
+                          maxLines: 4,
+                          textInputAction: TextInputAction.send,
                           style: TextStyle(
                             color: isDark ? Colors.white : const Color(0xFF0F172A),
                             fontSize: 14,

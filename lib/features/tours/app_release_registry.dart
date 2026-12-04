@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.0.1';
+  static const String currentVersion = '2.0.2';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -169,6 +169,24 @@ class AppReleaseRegistry {
         'All your settings, including your AI provider and chosen model, are now saved to your account on every device.',
         'AI keys and private server links still stay only on your device for privacy.',
         'Updating from an older version now shows what is new instead of the first-time welcome tour.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.0.2',
+      buildNumber: 6,
+      titleAr: 'تحسينات الجدول الأسبوعي، حفظ محادثة المساعد، ومظهر الملف الشخصي',
+      titleEn: 'Weekly Schedule Shortcuts, Saved AI Chat & Cleaner Profile',
+      bulletsAr: [
+        'إضافة مهمة لأكثر من يوم دفعة واحدة ونسخ مهمة أو جدول يوم كامل لأيام تختارها مع عداد مهام كل يوم.',
+        'حفظ محادثات المساعد الذكي على جهازك ومزامنتها تلقائياً مع حسابك عبر أجهزتك.',
+        'إصلاح اختفاء مربع الكتابة خلف لوحة المفاتيح في شاشة المساعد الذكي.',
+        'إخفاء معرض الأفاتارات في الملف الشخصي ليظهر فقط عند الضغط على صورتك أو أفاتارك.',
+      ],
+      bulletsEn: [
+        'Add a weekly routine to multiple days at once, copy single tasks or full days to chosen days, and see per-day counts.',
+        'AI Assistant conversations are now saved on-device and synced automatically with your account.',
+        'Fixed the AI Assistant text box getting hidden behind the on-screen keyboard.',
+        'Avatar Studio in Profile is now tucked away cleanly until you tap your avatar.',
       ],
     ),
   ];

@@ -8,6 +8,7 @@ import '../../../core/models/task_item.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_dropdown.dart';
 import '../../../core/widgets/siyaq_toast.dart';
+import '../../../core/widgets/weekday_multi_selector.dart';
 import '../../tours/tour_models.dart';
 import '../providers/schedule_provider.dart';
 
@@ -20,6 +21,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
   final TaskItem? taskToEdit;
   final bool isFromCalendar;
   final bool scrollToPrayerReaction;
+  final bool allowMultiWeekdaySelection;
 
   const TaskAdditionSheet({
     super.key,
@@ -31,6 +33,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
     this.taskToEdit,
     this.isFromCalendar = false,
     this.scrollToPrayerReaction = false,
+    this.allowMultiWeekdaySelection = false,
   });
 
   @override
@@ -47,6 +50,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
   
   late String _taskType;
   late int _weekday; // 1 (Mon) - 7 (Sun)
+  late Set<int> _selectedWeekdays;
   bool _isSleepTime = false;
   String _prayerReaction = 'shift'; // 'shift', 'shift_before', 'pause', 'cancel', 'none'
   int _priority = 2; // 1 = low, 2 = medium, 3 = high
@@ -74,6 +78,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       _taskType = widget.allowedTaskType;
       _weekday = widget.fixedWeekday ?? widget.initialDate.weekday;
     }
+    _selectedWeekdays = {_weekday};
 
     if (widget.scrollToPrayerReaction) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -310,6 +315,46 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
     }
 
     // حالة 3: إضافة مهمة جديدة لأول مرة
+    if (widget.allowMultiWeekdaySelection &&
+        (_taskType == 'weekly_routine' || _taskType == 'ramadan') &&
+        _selectedWeekdays.isNotEmpty) {
+      final orderedDays = WeekdayMultiSelector.orderedWeekdays
+          .where(_selectedWeekdays.contains)
+          .toList();
+      final batch = orderedDays
+          .map(
+            (day) => TaskItem(
+              id: const Uuid().v4(),
+              title: _titleController.text,
+              description: _descController.text,
+              startTime: startDateTime,
+              endTime: endDateTime,
+              taskType: _taskType,
+              weekday: day,
+              isSleepTime: _isSleepTime,
+              prayerReaction: _prayerReaction,
+              isFlexible: !_isSleepTime,
+              priority: _priority,
+            ),
+          )
+          .toList();
+
+      await scheduleNotifier.addTasksBatch(batch);
+      if (mounted) {
+        Navigator.of(context).pop();
+        SiyaqToast.show(
+          context,
+          batch.length > 1
+              ? (context.isArabic
+                  ? 'تمت إضافة المهمة لـ ${batch.length} أيام بنجاح! ✨'
+                  : 'Added routine to ${batch.length} days! ✨')
+              : l10n.taskAddedToast,
+          type: SiyaqToastType.success,
+        );
+      }
+      return;
+    }
+
     final newTask = TaskItem(
       id: const Uuid().v4(),
       title: _titleController.text,
@@ -493,7 +538,34 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
             _buildTaskTypeContextBadge(context, isDark),
             const SizedBox(height: 16),
 
-            if ((_taskType == 'weekly_routine' || _taskType == 'ramadan') && widget.fixedWeekday == null) ...[
+            if (widget.allowMultiWeekdaySelection &&
+                widget.taskToEdit == null &&
+                (_taskType == 'weekly_routine' || _taskType == 'ramadan')) ...[
+              Text(
+                context.isArabic
+                    ? 'الأيام المختارة (${_selectedWeekdays.length})'
+                    : 'Repeat on Days (${_selectedWeekdays.length})',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 8),
+              WeekdayMultiSelector(
+                selectedWeekdays: _selectedWeekdays,
+                requireAtLeastOne: true,
+                onChanged: (next) {
+                  setState(() {
+                    _selectedWeekdays = next;
+                    if (next.isNotEmpty) {
+                      _weekday = next.first;
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 14),
+            ] else if ((_taskType == 'weekly_routine' || _taskType == 'ramadan') && widget.fixedWeekday == null) ...[
               Text(
                 context.l10n.taskSheetRepeatDay,
                 style: TextStyle(

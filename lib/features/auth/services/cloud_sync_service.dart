@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/schedule_template.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/services/firebase_bootstrap.dart';
+import '../../assistant/providers/ai_chat_provider.dart';
 import '../../dashboard/providers/schedule_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../models/user_profile.dart';
@@ -22,12 +23,14 @@ class CloudSnapshotData {
   final Map<String, dynamic>? userDoc;
   final List<TaskItem> tasks;
   final List<ScheduleTemplate> templates;
+  final List<Map<String, String>> aiChatMessages;
 
   const CloudSnapshotData({
     required this.exists,
     this.userDoc,
     this.tasks = const [],
     this.templates = const [],
+    this.aiChatMessages = const [],
   });
 }
 
@@ -78,6 +81,27 @@ class CloudSyncService {
     return byId.values.toList();
   }
 
+  /// Merges local and cloud AI chat histories, keeping the newest 100 messages.
+  static List<Map<String, String>> mergeAiChat(
+    List<Map<String, String>> local,
+    List<Map<String, String>> cloud,
+  ) {
+    if (local.isEmpty) return List<Map<String, String>>.from(cloud);
+    if (cloud.isEmpty) return List<Map<String, String>>.from(local);
+    final merged = List<Map<String, String>>.from(cloud);
+    final seen = cloud.map((m) => '${m['role']}|${m['message']}').toSet();
+    for (final m in local) {
+      final key = '${m['role']}|${m['message']}';
+      if (!seen.contains(key)) {
+        merged.add(Map<String, String>.from(m));
+        seen.add(key);
+      }
+    }
+    return merged.length > AiChatNotifier.maxStoredMessages
+        ? merged.sublist(merged.length - AiChatNotifier.maxStoredMessages)
+        : merged;
+  }
+
   /// Reads the cloud user document and all synced schedule chunks for [uid].
   static Future<CloudSnapshotData> fetchCloudSnapshot(String uid) async {
     if (!FirebaseBootstrap.isReady) {
@@ -91,6 +115,7 @@ class CloudSyncService {
 
     final tasks = <TaskItem>[];
     final templates = <ScheduleTemplate>[];
+    final aiChatMessages = <Map<String, String>>[];
 
     final taskChunks = chunkSnaps.docs
         .where((d) => d.data()['chunkType'] == 'tasks')
@@ -134,11 +159,41 @@ class CloudSyncService {
       }
     }
 
+    final aiChatChunks = chunkSnaps.docs
+        .where((d) => d.data()['chunkType'] == 'ai_chat')
+        .toList()
+      ..sort(
+        (a, b) => ((a.data()['chunkIndex'] ?? 0) as int)
+            .compareTo((b.data()['chunkIndex'] ?? 0) as int),
+      );
+
+    for (final doc in aiChatChunks) {
+      final payload = doc.data()['payload'];
+      if (payload is String && payload.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payload) as List<dynamic>;
+          for (final item in decoded) {
+            if (item is Map) {
+              final role = (item['role'] ?? '').toString();
+              final msg = (item['message'] ?? '').toString();
+              if ((role == 'user' || role == 'model') && msg.isNotEmpty) {
+                aiChatMessages.add({'role': role, 'message': msg});
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     return CloudSnapshotData(
-      exists: userSnap.exists || tasks.isNotEmpty || templates.isNotEmpty,
+      exists: userSnap.exists ||
+          tasks.isNotEmpty ||
+          templates.isNotEmpty ||
+          aiChatMessages.isNotEmpty,
       userDoc: userSnap.data(),
       tasks: tasks,
       templates: templates,
+      aiChatMessages: aiChatMessages,
     );
   }
 
@@ -150,6 +205,7 @@ class CloudSyncService {
     required SiyaqSettings settings,
     required List<TaskItem> tasks,
     required List<ScheduleTemplate> templates,
+    List<Map<String, String>> aiChatMessages = const [],
   }) async {
     if (!FirebaseBootstrap.isReady) return;
 
@@ -266,6 +322,26 @@ class CloudSyncService {
     if (!tplExists) tplData['createdAt'] = nowIso;
     batch.set(tplDocRef, tplData, SetOptions(merge: true));
 
+    // Sync AI assistant chat history chunk
+    final chatDocRef = chunksCol.doc('ai_chat_0');
+    final chatExists = existingChunks.docs.any((d) => d.id == 'ai_chat_0');
+    final trimmedChat = aiChatMessages.length > AiChatNotifier.maxStoredMessages
+        ? aiChatMessages.sublist(
+            aiChatMessages.length - AiChatNotifier.maxStoredMessages,
+          )
+        : aiChatMessages;
+    final chatData = <String, dynamic>{
+      'uid': uid,
+      'chunkType': 'ai_chat',
+      'chunkIndex': 0,
+      'totalChunks': 1,
+      'payload': jsonEncode(trimmedChat),
+      'updatedAt': nowIso,
+      'schemaVersion': _schemaVersion,
+    };
+    if (!chatExists) chatData['createdAt'] = nowIso;
+    batch.set(chatDocRef, chatData, SetOptions(merge: true));
+
     await batch.commit();
   }
 
@@ -340,6 +416,13 @@ class CloudSyncController extends Notifier<SyncStatus> {
       }
     });
 
+    ref.listen<List<Map<String, String>>>(aiChatProvider, (prev, next) {
+      if (_suppressAutoSync) return;
+      if (prev != null && prev.length != next.length) {
+        _scheduleAutoPush();
+      }
+    });
+
     // Silently restore existing Firebase session at app start if signed in
     Future.microtask(_restoreSessionIfSignedIn);
     return SyncStatus.guest;
@@ -378,6 +461,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
         await ref
             .read(scheduleProvider.notifier)
             .replaceFromSync(mergedTasks, mergedTemplates);
+        final mergedChat = CloudSyncService.mergeAiChat(
+          ref.read(aiChatProvider),
+          snap.aiChatMessages,
+        );
+        await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
         await _applyUserMetaFromCloud(snap.userDoc);
       } else {
         await pushNow();
@@ -418,7 +506,14 @@ class CloudSyncController extends Notifier<SyncStatus> {
         // Existing account with saved profile/settings even if 0 schedules:
         // preserve cloud profile/avatar/photo/bio before pushing any local schedules
         await _applyUserMetaFromCloud(snap.userDoc);
-        if (localTotal > 0) {
+        if (snap.aiChatMessages.isNotEmpty) {
+          final mergedChat = CloudSyncService.mergeAiChat(
+            ref.read(aiChatProvider),
+            snap.aiChatMessages,
+          );
+          await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
+        }
+        if (localTotal > 0 || ref.read(aiChatProvider).isNotEmpty) {
           await pushNow();
         }
       } else if (localTotal == 0) {
@@ -426,6 +521,13 @@ class CloudSyncController extends Notifier<SyncStatus> {
         await ref
             .read(scheduleProvider.notifier)
             .replaceFromSync(snap.tasks, snap.templates);
+        if (snap.aiChatMessages.isNotEmpty) {
+          final mergedChat = CloudSyncService.mergeAiChat(
+            ref.read(aiChatProvider),
+            snap.aiChatMessages,
+          );
+          await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
+        }
         await _applyUserMetaFromCloud(snap.userDoc);
       } else {
         // Both local device & cloud account contain data -> ask user
@@ -450,6 +552,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
             await ref
                 .read(scheduleProvider.notifier)
                 .replaceFromSync(mergedTasks, mergedTemplates);
+            final mergedChat = CloudSyncService.mergeAiChat(
+              ref.read(aiChatProvider),
+              snap.aiChatMessages,
+            );
+            await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
             await _applyUserMetaFromCloud(snap.userDoc);
             await pushNow();
             break;
@@ -457,6 +564,9 @@ class CloudSyncController extends Notifier<SyncStatus> {
             await ref
                 .read(scheduleProvider.notifier)
                 .replaceFromSync(snap.tasks, snap.templates);
+            await ref
+                .read(aiChatProvider.notifier)
+                .replaceFromSync(snap.aiChatMessages);
             await _applyUserMetaFromCloud(snap.userDoc);
             break;
           case CloudSyncResolution.useLocal:
@@ -519,6 +629,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
         settings: ref.read(settingsProvider),
         tasks: ref.read(scheduleProvider).allTasks,
         templates: ref.read(scheduleProvider).templates,
+        aiChatMessages: ref.read(aiChatProvider),
       );
       state = SyncStatus.synced;
       await ref.read(userProfileProvider.notifier).markSyncedNow();
@@ -535,6 +646,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
     try {
       await AuthService.signOut();
       await ref.read(scheduleProvider.notifier).clearLocalForSignOut();
+      await ref.read(aiChatProvider.notifier).clearLocalForSignOut();
       await ref.read(userProfileProvider.notifier).clearAccountOnSignOut();
       state = SyncStatus.guest;
     } finally {
@@ -548,6 +660,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
     try {
       await AuthService.deleteAccountAndCloudData();
       await ref.read(scheduleProvider.notifier).clearLocalForSignOut();
+      await ref.read(aiChatProvider.notifier).clearLocalForSignOut();
       await ref.read(userProfileProvider.notifier).clearAccountOnSignOut();
       state = SyncStatus.guest;
     } finally {

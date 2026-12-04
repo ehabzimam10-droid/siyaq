@@ -116,6 +116,30 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     await _saveTasks();
   }
 
+  /// Adds multiple tasks in a single state update and storage write.
+  Future<void> addTasksBatch(List<TaskItem> tasks) async {
+    if (tasks.isEmpty) return;
+    state = state.copyWith(allTasks: [...state.allTasks, ...tasks]);
+    await _saveTasks();
+  }
+
+  /// Removes all routine tasks of [taskType] for [weekday] and returns removed count.
+  Future<int> clearRoutineForWeekday(
+    int weekday, {
+    String taskType = 'weekly_routine',
+  }) async {
+    final before = state.allTasks.length;
+    final remaining = state.allTasks
+        .where((t) => !(t.taskType == taskType && t.weekday == weekday))
+        .toList();
+    final removed = before - remaining.length;
+    if (removed > 0) {
+      state = state.copyWith(allTasks: remaining);
+      await _saveTasks();
+    }
+    return removed;
+  }
+
   // حذف مهمة
   Future<void> deleteTask(String taskId) async {
     state = state.copyWith(
