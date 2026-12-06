@@ -8,12 +8,15 @@ import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/solarium_glass_dropdown.dart';
+import '../../dashboard/providers/schedule_provider.dart';
+import '../../feedback/screens/feedback_screen.dart';
 import '../../tours/screens/update_history_screen.dart';
 import '../../tours/tour_controller.dart';
 import '../providers/settings_provider.dart';
 import 'api_keys_manager_screen.dart';
 import 'prayer_settings_screen.dart';
 import 'templates_manager_screen.dart';
+import 'weekly_schedule_manager.dart';
 import 'weekly_schedules_hub_screen.dart';
 
 class _SettingsSubScaffold extends StatefulWidget {
@@ -144,13 +147,48 @@ class SchedulesSettingsScreen extends ConsumerWidget {
                     ? 'الجداول الأسبوعية والروتين'
                     : 'Weekly Schedules & Routines',
                 subtitle: isAr
-                    ? 'إنشاء جداول متعددة، تحديد فترات تفعيل تلقائية، أو تفعيل أي جدول يدوياً مع عرض الصلوات'
-                    : 'Manage multiple weekly schedules, date-range auto activation, and prayer timeline',
+                    ? 'إنشاء جداول متعددة، خط زمني متصل للأسبوع، وتفعيل تلقائي أو يدوي'
+                    : 'Manage multiple weekly schedules, continuous timeline & auto activation',
                 isDark: isDark,
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const WeeklySchedulesHubScreen(),
+                    ),
+                  );
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.grid_view_rounded,
+                iconColor:
+                    isDark ? Colors.lightBlueAccent : const Color(0xFF0284C7),
+                title: isAr
+                    ? 'تقويم الأسبوع الشامل'
+                    : 'Weekly Calendar Overview',
+                subtitle: isAr
+                    ? 'استعرض جميع أيام أسبوعك ومهامها مرتبة بوضوح وسرعة في شبكة واحدة'
+                    : 'See all 7 days and tasks organized side-by-side at a glance',
+                isDark: isDark,
+                onTap: () {
+                  final settings = ref.read(settingsProvider);
+                  final active = ref
+                      .read(scheduleProvider.notifier)
+                      .resolveActiveRoutineForDate(
+                        DateTime.now(),
+                        manualOverrideId: settings.manualActiveRoutineId,
+                      );
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => WeeklyScheduleManager(
+                        routineId: active?.id ?? 'default_weekly',
+                        routineName: active?.name,
+                        initialCalendarMode: true,
+                      ),
                     ),
                   );
                 },
@@ -376,6 +414,30 @@ class ToursUpdatesSettingsScreen extends ConsumerWidget {
                 ),
                 onChanged: (val) {
                   ref.read(settingsProvider.notifier).setAutoShowWhatsNew(val);
+                },
+              ),
+              Divider(
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+                indent: 68,
+              ),
+              _subNavTile(
+                context: context,
+                icon: Icons.campaign_rounded,
+                iconColor:
+                    isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+                title: context.isArabic
+                    ? 'الدعم والاقتراحات والإبلاغ عن المشاكل'
+                    : 'Feedback, Suggestions & Bug Reports',
+                subtitle: context.isArabic
+                    ? 'أرسل اقتراحاً أو بلّغ عن مشكلة لتصل مباشرة لمطور التطبيق'
+                    : 'Send ideas or report issues directly to the developer',
+                isDark: isDark,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const FeedbackScreen(),
+                    ),
+                  );
                 },
               ),
             ],

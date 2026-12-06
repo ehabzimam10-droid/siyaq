@@ -8,6 +8,7 @@ import '../../auth/models/user_profile.dart';
 import '../../auth/providers/user_profile_provider.dart';
 import '../../auth/screens/profile_screen.dart';
 import '../../auth/services/cloud_sync_service.dart';
+import '../../feedback/screens/feedback_screen.dart';
 import '../../tours/app_release_registry.dart';
 import '../../tours/tour_models.dart';
 import 'settings_sub_screens.dart';
@@ -61,7 +62,7 @@ class SettingsScreen extends ConsumerWidget {
                   top: 90.0,
                   left: isMobile ? 12.0 : 20.0,
                   right: isMobile ? 12.0 : 20.0,
-                  bottom: 100.0,
+                  bottom: 124.0,
                 ),
                 children: [
                   // 0. الحساب والملف الشخصي والمزامنة (يبقى كما هو تماماً)
@@ -359,6 +360,46 @@ class SettingsScreen extends ConsumerWidget {
                                 : const Color(0xFF64748B),
                           ),
                           textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const FeedbackScreen(),
+                              ),
+                            );
+                          },
+                          icon: Icon(
+                            Icons.campaign_rounded,
+                            size: 16,
+                            color: isDark
+                                ? SiyaqColors.accentGold
+                                : const Color(0xFFB45309),
+                          ),
+                          label: Text(
+                            isAr
+                                ? 'صندوق الاقتراحات والإبلاغ عن المشاكل'
+                                : 'Feedback & Bug Reports',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.bold,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: (isDark
+                                      ? SiyaqColors.accentGold
+                                      : const Color(0xFFD97706))
+                                  .withValues(alpha: 0.45),
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
                         ),
                       ],
                     ),

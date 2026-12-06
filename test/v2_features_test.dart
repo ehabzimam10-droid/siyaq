@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siyaq/core/models/prayer_config.dart';
+import 'package:siyaq/core/models/prayer_times.dart';
 import 'package:siyaq/core/models/schedule_template.dart';
 import 'package:siyaq/core/models/task_item.dart';
 import 'package:siyaq/core/theme/theme.dart';
@@ -14,7 +15,11 @@ import 'package:siyaq/core/widgets/meeqaf_avatars.dart';
 import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
 import 'package:siyaq/core/widgets/weekday_multi_selector.dart';
 import 'package:siyaq/features/assistant/providers/ai_chat_provider.dart';
+import 'package:siyaq/features/feedback/screens/feedback_screen.dart';
 import 'package:siyaq/features/settings/screens/weekly_schedule_manager.dart';
+import 'package:siyaq/features/settings/widgets/weekly_calendar_grid_view.dart';
+import 'package:siyaq/features/settings/widgets/weekly_continuous_timeline_view.dart';
+import 'package:siyaq/features/settings/widgets/weekly_timeline_geometry.dart';
 import 'package:siyaq/features/auth/providers/user_profile_provider.dart';
 import 'package:siyaq/features/auth/screens/profile_screen.dart';
 import 'package:siyaq/features/auth/screens/sign_in_screen.dart';
@@ -39,7 +44,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -524,7 +529,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tap Add Routine button on empty day
+        // Tap Add Routine FAB
         await tester.tap(find.text('إضافة مهمة روتينية'));
         await tester.pumpAndSettle();
 
@@ -541,28 +546,151 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
 
-        // Switch to Sunday (الأحد) and verify the task exists + Copy single task button works
-        final sunTab = find.textContaining('الأحد').first;
-        await tester.ensureVisible(sunTab);
-        await tester.pumpAndSettle();
-        await tester.tap(sunTab);
-        await tester.pumpAndSettle();
-        expect(find.text('قراءة ورد القرآن'), findsOneWidget);
+        // Continuous timeline shows the task across all 5 workdays without fake tasks
+        expect(find.byType(WeeklyContinuousTimelineView), findsOneWidget);
+        expect(find.text('قراءة ورد القرآن'), findsNWidgets(5));
+        expect(find.text('وقت فراغ'), findsNothing);
 
-        await tester.tap(find.byIcon(Icons.copy_all_rounded).first);
+        // Toggle to Weekly Calendar Grid view and verify clean render
+        await tester.tap(find.text('التقويم'));
         await tester.pumpAndSettle();
-        expect(find.text('نسخ المهمة لأيام أخرى'), findsOneWidget);
-
-        // Copy to Friday (الجمعة)
-        await tester.tap(find.text('الجمعة').last);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('نسخ للمختارة'));
-        await tester.pumpAndSettle();
-
-        // Verify Friday now has (1)
-        expect(find.text('الجمعة (1)'), findsOneWidget);
+        expect(find.byType(WeeklyCalendarGridView), findsOneWidget);
+        expect(tester.takeException(), isNull);
       },
     );
+
+    test('WeeklyTimelineGeometry renders pause/shift/overnight accurately with zero synthetic tasks', () {
+      final sampleDate = DateTime(2026, 5, 2); // Saturday
+      final prayers = PrayerTimes(
+        dateString: '2026-05-02',
+        fajr: DateTime(2026, 5, 2, 4, 30),
+        sunrise: DateTime(2026, 5, 2, 5, 50),
+        dhuhr: DateTime(2026, 5, 2, 12, 0),
+        asr: DateTime(2026, 5, 2, 15, 30),
+        maghrib: DateTime(2026, 5, 2, 18, 40),
+        isha: DateTime(2026, 5, 2, 20, 10),
+      );
+      final configs = {
+        'Dhuhr': PrayerConfig(prayerName: 'Dhuhr', minutesOffsetFromAdhan: 0, durationMinutes: 20),
+        'Asr': PrayerConfig(prayerName: 'Asr', minutesOffsetFromAdhan: 0, durationMinutes: 20),
+      };
+      final bands = WeeklyTimelineGeometry.buildPrayerBands(
+        prayersByWeekday: {6: prayers},
+        prayerConfigs: configs,
+      );
+      // 5 prayers for Saturday
+      expect(bands.length, equals(5));
+
+      final pauseTask = TaskItem(
+        id: 't_pause',
+        title: 'مذاكرة',
+        startTime: DateTime(2026, 5, 2, 11, 30),
+        endTime: DateTime(2026, 5, 2, 12, 30),
+        taskType: 'weekly_routine',
+        weekday: 6,
+        prayerReaction: 'pause',
+      );
+      final shiftTask = TaskItem(
+        id: 't_shift',
+        title: 'اجتماع',
+        startTime: DateTime(2026, 5, 2, 15, 20),
+        endTime: DateTime(2026, 5, 2, 16, 0),
+        taskType: 'weekly_routine',
+        weekday: 6,
+        prayerReaction: 'shift',
+      );
+      final overnightTask = TaskItem(
+        id: 't_sleep',
+        title: 'نوم',
+        startTime: DateTime(2026, 5, 2, 23, 0),
+        endTime: DateTime(2026, 5, 2, 2, 0),
+        taskType: 'weekly_routine',
+        weekday: 6,
+        isSleepTime: true,
+        prayerReaction: 'none',
+      );
+
+      final visuals = WeeklyTimelineGeometry.buildTaskVisuals(
+        routineTasks: [pauseTask, shiftTask, overnightTask],
+        prayerBands: bands,
+      );
+      // Exactly 3 real tasks (no fake prayers or free time!)
+      expect(visuals.length, equals(3));
+
+      final pauseV = visuals.firstWhere((v) => v.originalTask.id == 't_pause');
+      expect(pauseV.segments.map((s) => s.kind).toList(), [
+        TimelineSegmentKind.normal,
+        TimelineSegmentKind.pausedForPrayer,
+        TimelineSegmentKind.normal,
+      ]);
+      // Total active work duration preserved (30m before + 30m after = 60m)
+      final activeMin = pauseV.segments
+          .where((s) => s.kind == TimelineSegmentKind.normal)
+          .fold<int>(0, (sum, s) => sum + s.durationMinutes);
+      expect(activeMin, equals(60));
+
+      final shiftV = visuals.firstWhere((v) => v.originalTask.id == 't_shift');
+      expect(shiftV.segments.map((s) => s.kind).toList(), [
+        TimelineSegmentKind.ghostOriginal,
+        TimelineSegmentKind.normal,
+      ]);
+
+      final sleepV = visuals.firstWhere((v) => v.originalTask.id == 't_sleep');
+      // Crosses midnight Saturday (1380) -> Sunday 02:00 (1560)
+      expect(sleepV.boundingStartMin, equals(23 * 60));
+      expect(sleepV.boundingEndMin, equals(1440 + 2 * 60));
+      expect(sampleDate.weekday, equals(6));
+    });
+
+    test('CloudSyncService.applyCloudTourState never downgrades local lastSeenVersion', () async {
+      SharedPreferences.setMockInitialValues({
+        'last_seen_app_version': '2.0.4',
+      });
+      await CloudSyncService.applyCloudTourState({
+        'onboardingSeen': true,
+        'lastSeenVersion': '2.0.1',
+        'completedTours': ['2.0.0'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('last_seen_app_version'), equals('2.0.4'));
+
+      // Newer cloud version DOES advance local version
+      await CloudSyncService.applyCloudTourState({
+        'lastSeenVersion': '2.1.0',
+      });
+      expect(prefs.getString('last_seen_app_version'), equals('2.1.0'));
+    });
+
+    testWidgets('FeedbackScreen renders cleanly with all 4 categories in Arabic', (tester) async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            locale: Locale('ar'),
+            supportedLocales: [Locale('ar'), Locale('en')],
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: FeedbackScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('الدعم والاقتراحات'), findsOneWidget);
+      expect(find.text('بلاغ عن مشكلة'), findsOneWidget);
+      expect(find.text('اقتراح ميزة'), findsOneWidget);
+      expect(find.text('تحسين'), findsOneWidget);
+      expect(find.text('إرسال للمطور'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
 
     test('AiChatNotifier persists messages locally and CloudSyncService.mergeAiChat deduplicates cleanly', () async {
       SharedPreferences.setMockInitialValues({});

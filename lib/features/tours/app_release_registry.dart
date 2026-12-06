@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.0.3';
+  static const String currentVersion = '2.0.4';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -207,6 +207,26 @@ class AppReleaseRegistry {
         'Reorganized Settings into 4 clean categories while keeping the Account & Sync card up front.',
       ],
     ),
+    AppReleaseEntry(
+      version: '2.0.4',
+      buildNumber: 8,
+      titleAr: 'الخط الزمني المتصل للأسبوع، تقويم الأسبوع، وصندوق الاقتراحات والدعم',
+      titleEn: 'Continuous Weekly Timeline, Week Calendar & Feedback Box',
+      bulletsAr: [
+        'إصلاح المزامنة السحابية على الموقع والجوال وإيقاف تكرار نافذة مزايا آخر تحديث عند كل دخول.',
+        'تصميم جديد كلياً للجدول الأسبوعي بخط زمني متصل لـ 7 أيام بفواصل كل نصف ساعة وانتقال سلس للمهام الليلية عبر الأيام.',
+        'عرض مواقيت الصلوات بلون مميز وهادئ على الخط الزمني مع تمثيل بصري واضح لتوقف المهمة أو تأجيلها عند الصلاة دون إضافة مهام وهمية.',
+        'إضافة عرض تقويم الأسبوع الشامل لاستعراض جميع أيامك ومهامك في شبكة واحدة بوضوح وسرعة.',
+        'إضافة صندوق الاقتراحات والإبلاغ عن المشاكل للتواصل المباشر مع مطور التطبيق.',
+      ],
+      bulletsEn: [
+        'Fixed cloud sync on both Web and Android and stopped the What’s New dialog from repeating on launch.',
+        'Redesigned Weekly Schedule into a continuous 7-day timeline with 30-minute ticks and seamless overnight tasks.',
+        'Subtle color-coded prayer windows on the timeline with clear visual pause/shift/cancel indicators on overlapping tasks and zero fake entries.',
+        'Added a 7-day Week Calendar Grid view to scan your entire week at a glance.',
+        'Added a built-in Feedback & Bug Report box to reach the developer directly.',
+      ],
+    ),
   ];
 
   static List<AppReleaseEntry> get releasesNewestFirst =>
@@ -361,6 +381,8 @@ class AppReleaseRegistry {
 
   static String _normalizeVersion(String v) =>
       v.trim().replaceFirst(RegExp(r'^v', caseSensitive: false), '').split('+').first;
+
+  static int compareSemVer(String a, String b) => _compareSemVer(a, b);
 
   static int _compareSemVer(String a, String b) {
     final pa = _normalizeVersion(a).split('.').map((s) => int.tryParse(s) ?? 0).toList();

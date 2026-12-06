@@ -387,7 +387,35 @@ class CloudSyncService {
     await batch.commit();
   }
 
-  /// Applies tour state downloaded from Firestore if present.
+  /// Compares two semantic version strings (e.g. "2.0.3" vs "2.0.1").
+  static int compareSemVer(String a, String b) {
+    final pa = a
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .split('.')
+        .map((e) => int.tryParse(e) ?? 0)
+        .toList();
+    final pb = b
+        .trim()
+        .replaceFirst(RegExp(r'^[vV]'), '')
+        .split('+')
+        .first
+        .split('.')
+        .map((e) => int.tryParse(e) ?? 0)
+        .toList();
+    final len = math.max(pa.length, pb.length);
+    for (int i = 0; i < len; i++) {
+      final va = i < pa.length ? pa[i] : 0;
+      final vb = i < pb.length ? pb[i] : 0;
+      if (va != vb) return va.compareTo(vb);
+    }
+    return 0;
+  }
+
+  /// Applies tour state downloaded from Firestore without ever downgrading
+  /// local `lastSeenVersion` to an older release.
   static Future<void> applyCloudTourState(Map<String, dynamic>? tourState) async {
     if (tourState == null) return;
     final prefs = await SharedPreferences.getInstance();
@@ -395,11 +423,14 @@ class CloudSyncService {
       await prefs.setBool(_tourOnboardingKey, true);
     }
     if (tourState['lastSeenVersion'] is String &&
-        (tourState['lastSeenVersion'] as String).isNotEmpty) {
-      await prefs.setString(
-        _lastSeenVersionKey,
-        tourState['lastSeenVersion'] as String,
-      );
+        (tourState['lastSeenVersion'] as String).trim().isNotEmpty) {
+      final cloudVer = (tourState['lastSeenVersion'] as String).trim();
+      final localVer = prefs.getString(_lastSeenVersionKey);
+      if (localVer == null ||
+          localVer.trim().isEmpty ||
+          compareSemVer(cloudVer, localVer) > 0) {
+        await prefs.setString(_lastSeenVersionKey, cloudVer);
+      }
     }
     if (tourState['completedTours'] is List) {
       final list = (tourState['completedTours'] as List)

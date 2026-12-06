@@ -410,7 +410,7 @@ class _WeeklySchedulesHubScreenState
         floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _openCreateOrEditDialog(),
           backgroundColor: accent,
-          foregroundColor: Colors.white,
+          foregroundColor: isDark ? const Color(0xFF0F172A) : Colors.white,
           icon: const Icon(Icons.add_rounded),
           label: Text(isAr ? 'جدول جديد' : 'New Schedule'),
         ),

@@ -71,6 +71,24 @@ rules_version = '2';
 //   - updatedAt: timestamp | string (required)
 //   - schemaVersion: int (required, 1..100)
 //
+// Collection: feedback
+// Document ID: {reportId} (1..128 chars)
+// Fields:
+//   - type: string (required, in ['bug', 'feature', 'improvement', 'other'])
+//   - title: string (required, 2..140 chars)
+//   - message: string (required, 5..4000 chars)
+//   - contactEmail: string | null (optional, valid email <= 320 chars or null)
+//   - uid: string | null (optional, must equal request.auth.uid on create if non-null; immutable)
+//   - displayName: string | null (optional, <= 80 chars or null)
+//   - appVersion: string | null (optional, <= 32 chars or null)
+//   - platform: string | null (optional, <= 32 chars or null)
+//   - locale: string | null (optional, <= 16 chars or null)
+//   - themeMode: string | null (optional, <= 16 chars or null)
+//   - status: string (required, 'new' on create; in ['new', 'reviewed', 'resolved', 'closed'] on admin update)
+//   - adminReply: string | null (optional, must be omitted or null on create; <= 1500 chars or null on admin update)
+//   - createdAt: timestamp | string (required, ISO 8601 <= 64 chars; immutable)
+//   - updatedAt: timestamp | string | null (optional, ISO 8601 <= 64 chars or null)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -154,6 +172,15 @@ service cloud.firestore {
     // Validate timestamp or ISO 8601 date string
     function isValidTimestampOrDateString(val) {
       return val is timestamp || isValidDateString(val);
+    }
+
+    // Check if the authenticated user is the verified admin
+    function isAdmin() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email == 'ehab.zimam1@gmail.com' &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
     }
 
     // ===============================================================
@@ -427,6 +454,77 @@ service cloud.firestore {
         isValidSyncChunk(data, userId);
     }
 
+    // Shared base schema validator for /feedback/{reportId}
+    function isValidFeedbackBaseFields(data) {
+      let allowedFields = [
+        'type',
+        'title',
+        'message',
+        'contactEmail',
+        'uid',
+        'displayName',
+        'appVersion',
+        'platform',
+        'locale',
+        'themeMode',
+        'status',
+        'adminReply',
+        'createdAt',
+        'updatedAt'
+      ];
+      let requiredFields = [
+        'type',
+        'title',
+        'message',
+        'status',
+        'createdAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.type is string &&
+        data.type in ['bug', 'feature', 'improvement', 'other'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.message is string && data.message.size() >= 5 && data.message.size() <= 4000 &&
+        (!('contactEmail' in data) || data.contactEmail == null || isValidEmail(data.contactEmail)) &&
+        (!('displayName' in data) || data.displayName == null ||
+          (data.displayName is string && data.displayName.size() <= 80)) &&
+        (!('appVersion' in data) || data.appVersion == null ||
+          (data.appVersion is string && data.appVersion.size() <= 32)) &&
+        (!('platform' in data) || data.platform == null ||
+          (data.platform is string && data.platform.size() <= 32)) &&
+        (!('locale' in data) || data.locale == null ||
+          (data.locale is string && data.locale.size() <= 16)) &&
+        (!('themeMode' in data) || data.themeMode == null ||
+          (data.themeMode is string && data.themeMode.size() <= 16)) &&
+        isValidTimestampOrDateString(data.createdAt) &&
+        (!('updatedAt' in data) || data.updatedAt == null || isValidTimestampOrDateString(data.updatedAt));
+    }
+
+    // Validate /feedback/{reportId} on create (guests or authenticated users)
+    function isValidFeedbackCreate(data) {
+      return isValidFeedbackBaseFields(data) &&
+        (!('uid' in data) || data.uid == null ||
+          (isAuthenticated() && data.uid is string && data.uid == request.auth.uid)) &&
+        data.status == 'new' &&
+        (!('adminReply' in data) || data.adminReply == null);
+    }
+
+    // Validate /feedback/{reportId} on admin update (triage, status, reply)
+    function isValidFeedbackAdminUpdate(data) {
+      return isValidFeedbackBaseFields(data) &&
+        createdAtUnchanged() &&
+        (((!('uid' in resource.data) || resource.data.uid == null) &&
+            (!('uid' in data) || data.uid == null)) ||
+          ('uid' in resource.data && resource.data.uid != null &&
+            'uid' in data && data.uid == resource.data.uid)) &&
+        (!('uid' in data) || data.uid == null ||
+          (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
+        data.status is string &&
+        data.status in ['new', 'reviewed', 'resolved', 'closed'] &&
+        (!('adminReply' in data) || data.adminReply == null ||
+          (data.adminReply is string && data.adminReply.size() <= 1500));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -472,6 +570,17 @@ service cloud.firestore {
           isValidSyncChunk(request.resource.data, userId);
         allow delete: if isOwner(userId);
       }
+    }
+
+    // Top-level feedback collection for user bug reports, feature suggestions, and improvements
+    match /feedback/{reportId} {
+      allow create: if reportId.size() >= 1 && reportId.size() <= 128 &&
+        isValidFeedbackCreate(request.resource.data);
+      allow read: if isAdmin() ||
+        (isAuthenticated() && resource.data.uid == request.auth.uid);
+      allow update: if isAdmin() &&
+        isValidFeedbackAdminUpdate(request.resource.data);
+      allow delete: if isAdmin();
     }
   }
 }

@@ -105,7 +105,15 @@ class TourController {
       return;
     }
 
-    if (lastSeenVersion != AppReleaseRegistry.currentVersion) {
+    final shouldShowWhatsNew = lastSeenVersion == null ||
+        lastSeenVersion.trim().isEmpty ||
+        AppReleaseRegistry.compareSemVer(
+              AppReleaseRegistry.currentVersion,
+              lastSeenVersion,
+            ) >
+            0;
+
+    if (shouldShowWhatsNew) {
       final missed = AppReleaseRegistry.missedReleasesChronological(lastSeenVersion);
       await prefs.setString(lastSeenVersionKey, AppReleaseRegistry.currentVersion);
       onTourStateChanged?.call();
