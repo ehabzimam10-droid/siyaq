@@ -6,6 +6,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import '../models/prayer_times.dart';
+import 'hijri_calendar_service.dart';
 
 class PrayerService {
   static const String _cachedPrayerPrefix = 'cached_prayer_times_';
@@ -46,7 +47,11 @@ class PrayerService {
     // 1. التحقق من وجود نسخة مخزنة محلياً لتجنب استدعاء الـ API غير الضروري
     final cachedData = prefs.getString('$_cachedPrayerPrefix$dateStr');
     if (cachedData != null) {
-      return PrayerTimes.fromJson(jsonDecode(cachedData), dateStr);
+      final decoded = jsonDecode(cachedData);
+      if (decoded is Map<String, dynamic>) {
+        HijriCalendarService.calibrateFromAlAdhanJson(date, decoded);
+      }
+      return PrayerTimes.fromJson(decoded, dateStr);
     }
 
     // 2. محاولة الحصول على الموقع الجغرافي، مع استخدام إحداثيات الرياض كـ Fallback
@@ -81,6 +86,9 @@ class PrayerService {
       final response = await http.get(url).timeout(const Duration(seconds: 10));
       if (response.statusCode == 200) {
         final jsonResponse = jsonDecode(response.body);
+        if (jsonResponse is Map<String, dynamic>) {
+          await HijriCalendarService.calibrateFromAlAdhanJson(date, jsonResponse);
+        }
         
         // حفظ الاستجابة في الذاكرة المحلية لليوم المطلوب
         await prefs.setString('$_cachedPrayerPrefix$dateStr', jsonEncode(jsonResponse));

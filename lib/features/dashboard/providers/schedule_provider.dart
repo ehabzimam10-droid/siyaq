@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/models/prayer_times.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/models/schedule_template.dart';
+import '../../../core/models/special_day_profile.dart';
 import '../../../core/models/weekly_schedule_profile.dart';
 import '../../../core/services/prayer_service.dart';
 import '../../../core/services/schedule_adjuster.dart';
@@ -36,12 +37,17 @@ class ScheduleState {
   final List<TaskItem> allTasks; // كل المهام (شاملة الروتينية واليومية)
   final List<ScheduleTemplate> templates; // قوالب الجداول المحفوظة
   final List<WeeklyScheduleProfile> weeklyProfiles;
+  final List<SpecialDayProfile> specialDays;
+  /// Per-date completion log: {'YYYY-MM-DD': {taskKey: 'completed' | 'skipped'}}
+  final Map<String, Map<String, String>> taskCompletions;
   final bool isLoading;
 
   ScheduleState({
     required this.allTasks,
     required this.templates,
     this.weeklyProfiles = const [],
+    this.specialDays = const [],
+    this.taskCompletions = const {},
     this.isLoading = false,
   });
 
@@ -49,12 +55,16 @@ class ScheduleState {
     List<TaskItem>? allTasks,
     List<ScheduleTemplate>? templates,
     List<WeeklyScheduleProfile>? weeklyProfiles,
+    List<SpecialDayProfile>? specialDays,
+    Map<String, Map<String, String>>? taskCompletions,
     bool? isLoading,
   }) {
     return ScheduleState(
       allTasks: allTasks ?? this.allTasks,
       templates: templates ?? this.templates,
       weeklyProfiles: weeklyProfiles ?? this.weeklyProfiles,
+      specialDays: specialDays ?? this.specialDays,
+      taskCompletions: taskCompletions ?? this.taskCompletions,
       isLoading: isLoading ?? this.isLoading,
     );
   }
@@ -65,6 +75,8 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
   static const String _tasksPrefsKey = 'siyaq_tasks_v2';
   static const String _templatesPrefsKey = 'siyaq_templates_v2';
   static const String _weeklyProfilesPrefsKey = 'siyaq_weekly_profiles_v1';
+  static const String _specialDaysPrefsKey = 'siyaq_special_days_v1';
+  static const String _taskCompletionsPrefsKey = 'siyaq_task_completions_v1';
 
   @override
   ScheduleState build() {
@@ -181,16 +193,78 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
 
     profiles.sort((a, b) => a.priority.compareTo(b.priority));
 
+    // تحميل الأيام المميزة المطوّرة + ترحيل مهام الأيام المميزة القديمة تلقائياً
+    final jsonSpecials = prefs.getString(_specialDaysPrefsKey);
+    List<SpecialDayProfile> specialDays = [];
+    if (jsonSpecials != null) {
+      try {
+        final decoded = jsonDecode(jsonSpecials) as List<dynamic>;
+        specialDays = decoded
+            .map((e) => SpecialDayProfile.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {}
+    }
+
+    final legacySpecialTasks = tasks
+        .where((t) => t.taskType == 'special_day' && (t.templateId == null || t.templateId!.isEmpty))
+        .toList();
+    if (legacySpecialTasks.isNotEmpty) {
+      final byDateKey = <String, List<TaskItem>>{};
+      for (final t in legacySpecialTasks) {
+        final key = SpecialDayProfile.dateKey(t.startTime);
+        byDateKey.putIfAbsent(key, () => []).add(t);
+      }
+      final updatedTasks = List<TaskItem>.from(tasks);
+      for (final entry in byDateKey.entries) {
+        final spId = const Uuid().v4();
+        specialDays.add(
+          SpecialDayProfile(
+            id: spId,
+            name: 'يوم مميز (${entry.key})',
+            dates: [entry.key],
+            priority: specialDays.length,
+          ),
+        );
+        for (final lt in entry.value) {
+          final idx = updatedTasks.indexWhere((x) => x.id == lt.id);
+          if (idx != -1) {
+            updatedTasks[idx] = updatedTasks[idx].copyWith(templateId: spId);
+          }
+        }
+      }
+      tasks = updatedTasks;
+      migrated = true;
+    }
+    specialDays.sort((a, b) => a.priority.compareTo(b.priority));
+
+    // تحميل سجل إنجاز المهام لكل تاريخ مستقل
+    final jsonComp = prefs.getString(_taskCompletionsPrefsKey);
+    final Map<String, Map<String, String>> completions = {};
+    if (jsonComp != null) {
+      try {
+        final decoded = jsonDecode(jsonComp) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          if (entry.value is Map) {
+            completions[entry.key] = Map<String, dynamic>.from(entry.value as Map)
+                .map((k, v) => MapEntry(k, v.toString()));
+          }
+        }
+      } catch (_) {}
+    }
+
     state = ScheduleState(
       allTasks: tasks,
       templates: templates,
       weeklyProfiles: profiles,
+      specialDays: specialDays,
+      taskCompletions: completions,
       isLoading: false,
     );
 
     if (migrated) {
       await _saveTasks();
       await _saveWeeklyProfiles();
+      await _saveSpecialDays();
     }
   }
 
@@ -198,6 +272,201 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     final prefs = await SharedPreferences.getInstance();
     final jsonStr = jsonEncode(state.weeklyProfiles.map((p) => p.toJson()).toList());
     await prefs.setString(_weeklyProfilesPrefsKey, jsonStr);
+  }
+
+  Future<void> _saveSpecialDays() async {
+    final prefs = await SharedPreferences.getInstance();
+    final jsonStr = jsonEncode(state.specialDays.map((p) => p.toJson()).toList());
+    await prefs.setString(_specialDaysPrefsKey, jsonStr);
+  }
+
+  Future<void> _saveTaskCompletions() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Cap to most recent 180 dates so storage stays light
+    final keys = state.taskCompletions.keys.toList()..sort();
+    final trimmed = <String, Map<String, String>>{};
+    final startIdx = keys.length > 180 ? keys.length - 180 : 0;
+    for (int i = startIdx; i < keys.length; i++) {
+      trimmed[keys[i]] = state.taskCompletions[keys[i]]!;
+    }
+    await prefs.setString(_taskCompletionsPrefsKey, jsonEncode(trimmed));
+  }
+
+  static String _completionKeyForTask(TaskItem task) {
+    final raw = task.originalTaskId ?? task.id;
+    return raw.replaceFirst(RegExp(r'_p[12]$'), '');
+  }
+
+  /// Returns `'completed'`, `'skipped'`, or `'pending'` for [task] on [date].
+  String getTaskStatusForDate(TaskItem task, DateTime date) {
+    final dKey = SpecialDayProfile.dateKey(date);
+    final tKey = _completionKeyForTask(task);
+    final stored = state.taskCompletions[dKey]?[tKey];
+    if (stored == 'completed' || stored == 'skipped') return stored!;
+    if (task.taskType == 'single_date' && task.isCompleted) return 'completed';
+    return 'pending';
+  }
+
+  /// Sets per-date status (`'completed'`, `'skipped'`, or `'pending'`) without
+  /// ever mutating the permanent weekly routine or special-day template.
+  Future<void> setTaskStatusForDate(
+    TaskItem task,
+    DateTime date,
+    String status,
+  ) async {
+    final dKey = SpecialDayProfile.dateKey(date);
+    final tKey = _completionKeyForTask(task);
+    final nextMap = <String, Map<String, String>>{
+      for (final e in state.taskCompletions.entries)
+        e.key: Map<String, String>.from(e.value),
+    };
+    final dayMap = nextMap.putIfAbsent(dKey, () => <String, String>{});
+    if (status == 'completed' || status == 'skipped') {
+      dayMap[tKey] = status;
+    } else {
+      dayMap.remove(tKey);
+      if (dayMap.isEmpty) nextMap.remove(dKey);
+    }
+
+    // Keep legacy single_date flag in sync for backward compatibility
+    List<TaskItem>? nextTasks;
+    if (task.taskType == 'single_date') {
+      final idx = state.allTasks.indexWhere((t) => t.id == tKey || t.id == task.id);
+      if (idx != -1) {
+        nextTasks = List<TaskItem>.from(state.allTasks);
+        nextTasks[idx] = nextTasks[idx].copyWith(isCompleted: status == 'completed');
+      }
+    }
+
+    state = state.copyWith(
+      taskCompletions: nextMap,
+      allTasks: nextTasks ?? state.allTasks,
+    );
+    await _saveTaskCompletions();
+    if (nextTasks != null) await _saveTasks();
+  }
+
+  /// Finds the highest-priority enabled [SpecialDayProfile] matching [date].
+  SpecialDayProfile? resolveSpecialDayForDate(DateTime date) {
+    final settings = ref.read(settingsProvider);
+    final matches = state.specialDays
+        .where(
+          (sp) => sp.matchesDate(
+            date,
+            hijriOffsetDays: settings.hijriOffsetDays,
+            hijriAutoAdjust: settings.hijriAutoAdjust,
+          ),
+        )
+        .toList()
+      ..sort((a, b) {
+        final cmp = a.priority.compareTo(b.priority);
+        return cmp != 0 ? cmp : a.createdAt.compareTo(b.createdAt);
+      });
+    return matches.isNotEmpty ? matches.first : null;
+  }
+
+  List<TaskItem> tasksForSpecialDay(String specialDayId) {
+    return state.allTasks
+        .where((t) => t.taskType == 'special_day' && t.templateId == specialDayId)
+        .toList();
+  }
+
+  Future<SpecialDayProfile> addSpecialDay(SpecialDayProfile profile) async {
+    final nextPriority = state.specialDays.isEmpty
+        ? 0
+        : state.specialDays.map((p) => p.priority).reduce((a, b) => a > b ? a : b) + 1;
+    final created = profile.copyWith(priority: nextPriority);
+    state = state.copyWith(specialDays: [...state.specialDays, created]);
+    await _saveSpecialDays();
+    return created;
+  }
+
+  Future<void> updateSpecialDay(SpecialDayProfile updated) async {
+    final next = state.specialDays
+        .map((p) => p.id == updated.id ? updated : p)
+        .toList();
+    state = state.copyWith(specialDays: next);
+    await _saveSpecialDays();
+  }
+
+  Future<void> deleteSpecialDay(String specialDayId) async {
+    final nextProfiles =
+        state.specialDays.where((p) => p.id != specialDayId).toList();
+    final nextTasks = state.allTasks
+        .where((t) => !(t.taskType == 'special_day' && t.templateId == specialDayId))
+        .toList();
+    state = state.copyWith(specialDays: nextProfiles, allTasks: nextTasks);
+    await _saveSpecialDays();
+    await _saveTasks();
+  }
+
+  Future<void> reorderSpecialDays(int oldIndex, int newIndex) async {
+    final list = List<SpecialDayProfile>.from(state.specialDays);
+    if (oldIndex < newIndex) newIndex -= 1;
+    final item = list.removeAt(oldIndex);
+    list.insert(newIndex, item);
+    final reindexed = [
+      for (int i = 0; i < list.length; i++) list[i].copyWith(priority: i),
+    ];
+    state = state.copyWith(specialDays: reindexed);
+    await _saveSpecialDays();
+  }
+
+  Future<int> clearTasksForSpecialDay(String specialDayId) async {
+    final before = state.allTasks.length;
+    final remaining = state.allTasks
+        .where((t) => !(t.taskType == 'special_day' && t.templateId == specialDayId))
+        .toList();
+    final removed = before - remaining.length;
+    if (removed > 0) {
+      state = state.copyWith(allTasks: remaining);
+      await _saveTasks();
+    }
+    return removed;
+  }
+
+  Future<int> importWeekdayToSpecialDay({
+    required String specialDayId,
+    required String sourceRoutineId,
+    required int sourceWeekday,
+    bool replaceExisting = false,
+  }) async {
+    final incoming = tasksForRoutineWeekday(sourceRoutineId, sourceWeekday);
+    if (incoming.isEmpty) return 0;
+
+    final existing = tasksForSpecialDay(specialDayId);
+    final baseTasks = replaceExisting
+        ? state.allTasks
+            .where((t) => !(t.taskType == 'special_day' && t.templateId == specialDayId))
+            .toList()
+        : List<TaskItem>.from(state.allTasks);
+
+    final added = <TaskItem>[];
+    for (final src in incoming) {
+      if (!replaceExisting &&
+          existing.any(
+            (e) =>
+                e.title.trim() == src.title.trim() &&
+                e.startTime.hour == src.startTime.hour &&
+                e.startTime.minute == src.startTime.minute,
+          )) {
+        continue;
+      }
+      added.add(
+        src.copyWith(
+          id: const Uuid().v4(),
+          taskType: 'special_day',
+          templateId: specialDayId,
+          weekday: null,
+          isCompleted: false,
+        ),
+      );
+    }
+
+    if (added.isEmpty && !replaceExisting) return 0;
+    state = state.copyWith(allTasks: [...baseTasks, ...added]);
+    await _saveTasks();
+    return added.length;
   }
 
   /// Resolves which weekly schedule profile applies on [date]:
@@ -759,13 +1028,24 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     final yesterday = date.subtract(const Duration(days: 1));
     final yesterdayWeekday = yesterday.weekday;
 
-    // 1. فحص وجود مهام "special_day" (يوم مخصص ومعدل خصيصاً لهذا التاريخ)
-    List<TaskItem> dayTasks = state.allTasks.where((t) {
-      return t.taskType == 'special_day' &&
-          t.startTime.year == date.year &&
-          t.startTime.month == date.month &&
-          t.startTime.day == date.day;
-    }).toList();
+    // 1. فحص وجود "يوم مميز" مطبّق على هذا التاريخ (سواء بتاريخ مباشر أو تكرار شهري/سنوي)
+    List<TaskItem> dayTasks = [];
+    final matchedSpecial = resolveSpecialDayForDate(date);
+    if (matchedSpecial != null) {
+      final spTasks = tasksForSpecialDay(matchedSpecial.id);
+      if (spTasks.isNotEmpty) {
+        dayTasks = _mapTasksToDate(spTasks, date);
+      }
+    }
+    if (dayTasks.isEmpty) {
+      dayTasks = state.allTasks.where((t) {
+        return t.taskType == 'special_day' &&
+            (t.templateId == null || t.templateId!.isEmpty) &&
+            t.startTime.year == date.year &&
+            t.startTime.month == date.month &&
+            t.startTime.day == date.day;
+      }).toList();
+    }
 
     // 2. إذا لم يكن هناك جدول مخصص لهذا التاريخ، نعتمد الجدول الأسبوعي النشط لهذا التاريخ
     if (dayTasks.isEmpty) {
@@ -855,7 +1135,12 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
 
     // 5. تطبيق خوارزمية التكيف والتزامن مع أوقات الصلاة المخصصة لكل صلاة
     final adjuster = ScheduleAdjuster(prayerConfigs: settings.prayerConfigs);
-    return adjuster.adjustSchedule(mergedTasks, prayers);
+    final adjusted = adjuster.adjustSchedule(mergedTasks, prayers);
+    return adjusted.map((t) {
+      if (t.taskType == 'prayer_block' || t.taskType == 'free_time') return t;
+      final st = getTaskStatusForDate(t, date);
+      return t.copyWith(isCompleted: st == 'completed');
+    }).toList();
   }
 
   // دالة مساعدة لنسخ المهام الروتينية لليوم المستهدف مع مراعاة عبور منتصف الليل
@@ -920,24 +1205,39 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     await _saveTasks();
   }
 
-  /// Replaces local schedule tasks, templates & weekly profiles with cloud-synced copies.
+  /// Replaces local schedule tasks, templates, weekly profiles, special days & completions with cloud-synced copies.
   Future<void> replaceFromSync(
     List<TaskItem> tasks,
     List<ScheduleTemplate> templates, {
     List<WeeklyScheduleProfile>? weeklyProfiles,
+    List<SpecialDayProfile>? specialDays,
+    Map<String, Map<String, String>>? taskCompletions,
   }) async {
     final nextProfiles = (weeklyProfiles != null && weeklyProfiles.isNotEmpty)
         ? List<WeeklyScheduleProfile>.from(weeklyProfiles)
         : state.weeklyProfiles;
+    final nextSpecials = specialDays != null
+        ? List<SpecialDayProfile>.from(specialDays)
+        : state.specialDays;
+    final nextCompletions = taskCompletions != null
+        ? {
+            for (final e in taskCompletions.entries)
+              e.key: Map<String, String>.from(e.value),
+          }
+        : state.taskCompletions;
     state = ScheduleState(
       allTasks: List<TaskItem>.from(tasks),
       templates: List<ScheduleTemplate>.from(templates),
       weeklyProfiles: nextProfiles,
+      specialDays: nextSpecials,
+      taskCompletions: nextCompletions,
       isLoading: false,
     );
     await _saveTasks();
     await _saveTemplates();
     await _saveWeeklyProfiles();
+    await _saveSpecialDays();
+    await _saveTaskCompletions();
   }
 
   /// Clears user schedule cache on sign-out so multiple accounts on the same
@@ -947,6 +1247,8 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     await prefs.remove(_tasksPrefsKey);
     await prefs.remove(_templatesPrefsKey);
     await prefs.remove(_weeklyProfilesPrefsKey);
+    await prefs.remove(_specialDaysPrefsKey);
+    await prefs.remove(_taskCompletionsPrefsKey);
     state = ScheduleState(
       allTasks: [],
       templates: [],
@@ -958,6 +1260,8 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
           priority: 0,
         ),
       ],
+      specialDays: [],
+      taskCompletions: {},
       isLoading: false,
     );
   }

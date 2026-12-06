@@ -119,6 +119,56 @@ $taskListStr
     }
   }
 
+  /// إرسال طلب تلخيص أو تحليل مخصص عبر نفس مزود الذكاء الاصطناعي المفعّل
+  static Future<String> runCustomPrompt({
+    required String providerId,
+    required String apiKey,
+    required String? model,
+    required String? customEndpoint,
+    required String systemPrompt,
+    required String userPrompt,
+    bool isArabic = true,
+  }) async {
+    if (apiKey.isEmpty && providerId != 'custom') {
+      return isArabic
+          ? 'يرجى إضافة مفتاح الذكاء الاصطناعي في صفحة الإعدادات أولاً لتفعيل التلخيص الذكي.'
+          : 'Please add your AI API key in Settings first to use AI summary.';
+    }
+    try {
+      if (providerId == 'gemini') {
+        return await _sendToGemini(
+          apiKey,
+          model ?? 'gemini-2.0-flash',
+          systemPrompt,
+          const [],
+          userPrompt,
+        );
+      } else if (providerId == 'claude') {
+        return await _sendToClaude(
+          apiKey,
+          model ?? 'claude-3-5-sonnet-20241022',
+          systemPrompt,
+          const [],
+          userPrompt,
+        );
+      } else {
+        return await _sendToOpenAiCompatible(
+          providerId: providerId,
+          apiKey: apiKey,
+          model: model,
+          customEndpoint: customEndpoint,
+          systemPrompt: systemPrompt,
+          chatHistory: const [],
+          message: userPrompt,
+        );
+      }
+    } catch (e) {
+      return isArabic
+          ? 'تعذّر إتمام التلخيص حالياً: $e'
+          : 'Could not generate summary right now: $e';
+    }
+  }
+
   // Google Gemini API
   static Future<String> _sendToGemini(
     String apiKey,

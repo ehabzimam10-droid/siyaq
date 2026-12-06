@@ -208,12 +208,15 @@ service cloud.firestore {
         'autoShowWhatsNew',
         'notificationsEnabled',
         'prayerNotificationsEnabled',
-        'manualActiveRoutineId'
+        'manualActiveRoutineId',
+        'calendarType',
+        'hijriOffsetDays',
+        'hijriAutoAdjust'
       ];
       return settings is map &&
         !settings.keys().hasAny(forbiddenSecretKeys) &&
         settings.keys().hasOnly(allowedSettingsKeys) &&
-        settings.keys().size() <= 16 &&
+        settings.keys().size() <= 20 &&
         (!('activeAiProvider' in settings) ||
           (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
         (!('providerModels' in settings) ||
@@ -239,7 +242,13 @@ service cloud.firestore {
         (!('prayerNotificationsEnabled' in settings) ||
           settings.prayerNotificationsEnabled is bool) &&
         (!('manualActiveRoutineId' in settings) || settings.manualActiveRoutineId == null ||
-          (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80));
+          (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80)) &&
+        (!('calendarType' in settings) ||
+          settings.calendarType in ['gregorian', 'hijri', 'both']) &&
+        (!('hijriOffsetDays' in settings) ||
+          (settings.hijriOffsetDays is int && settings.hijriOffsetDays >= -2 && settings.hijriOffsetDays <= 2)) &&
+        (!('hijriAutoAdjust' in settings) ||
+          settings.hijriAutoAdjust is bool);
     }
 
     // Validate tour/onboarding state map
@@ -430,6 +439,8 @@ service cloud.firestore {
           'weekly_profiles',
           'ramadan',
           'special_day',
+          'special_days',
+          'task_completions',
           'schedule',
           'ai_chat'
         ] &&

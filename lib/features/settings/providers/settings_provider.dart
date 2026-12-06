@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/prayer_config.dart';
+import '../../../core/services/hijri_calendar_service.dart';
 
 class SiyaqSettings {
   final String geminiApiKey;
@@ -18,6 +19,9 @@ class SiyaqSettings {
   final String languageCode; // 'ar' | 'en'
   final bool autoShowWhatsNew;
   final String? manualActiveRoutineId;
+  final String calendarType; // 'gregorian' | 'hijri' | 'both'
+  final int hijriOffsetDays; // -2 .. +2
+  final bool hijriAutoAdjust;
 
   SiyaqSettings({
     required this.geminiApiKey,
@@ -34,6 +38,9 @@ class SiyaqSettings {
     this.languageCode = 'ar',
     this.autoShowWhatsNew = true,
     this.manualActiveRoutineId,
+    this.calendarType = 'both',
+    this.hijriOffsetDays = 0,
+    this.hijriAutoAdjust = true,
   });
 
   String get activeApiKey {
@@ -94,6 +101,9 @@ class SiyaqSettings {
     bool? autoShowWhatsNew,
     String? manualActiveRoutineId,
     bool clearManualActiveRoutineId = false,
+    String? calendarType,
+    int? hijriOffsetDays,
+    bool? hijriAutoAdjust,
   }) {
     return SiyaqSettings(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
@@ -112,6 +122,9 @@ class SiyaqSettings {
       manualActiveRoutineId: clearManualActiveRoutineId
           ? null
           : (manualActiveRoutineId ?? this.manualActiveRoutineId),
+      calendarType: calendarType ?? this.calendarType,
+      hijriOffsetDays: hijriOffsetDays ?? this.hijriOffsetDays,
+      hijriAutoAdjust: hijriAutoAdjust ?? this.hijriAutoAdjust,
     );
   }
 
@@ -134,6 +147,9 @@ class SiyaqSettings {
       'languageCode': languageCode,
       'autoShowWhatsNew': autoShowWhatsNew,
       'manualActiveRoutineId': manualActiveRoutineId,
+      'calendarType': calendarType,
+      'hijriOffsetDays': hijriOffsetDays.clamp(-2, 2),
+      'hijriAutoAdjust': hijriAutoAdjust,
     };
   }
 }
@@ -153,6 +169,9 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _languageCodeKey = 'setting_language_code';
   static const String _autoShowWhatsNewKey = 'setting_auto_show_whats_new';
   static const String _manualActiveRoutineKey = 'setting_manual_active_routine_id';
+  static const String _calendarTypeKey = 'setting_calendar_type';
+  static const String _hijriOffsetKey = 'setting_hijri_offset_days';
+  static const String _hijriAutoAdjustKey = 'setting_hijri_auto_adjust';
 
   @override
   SiyaqSettings build() {
@@ -182,6 +201,7 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   }
 
   Future<void> _loadSettings() async {
+    await HijriCalendarService.loadCalibration();
     final prefs = await SharedPreferences.getInstance();
     
     // Load prayer configs
@@ -246,6 +266,9 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       languageCode: prefs.getString(_languageCodeKey) ?? 'ar',
       autoShowWhatsNew: prefs.getBool(_autoShowWhatsNewKey) ?? true,
       manualActiveRoutineId: prefs.getString(_manualActiveRoutineKey),
+      calendarType: prefs.getString(_calendarTypeKey) ?? 'both',
+      hijriOffsetDays: (prefs.getInt(_hijriOffsetKey) ?? 0).clamp(-2, 2),
+      hijriAutoAdjust: prefs.getBool(_hijriAutoAdjustKey) ?? true,
     );
   }
 
@@ -357,6 +380,28 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     }
   }
 
+  Future<void> setCalendarType(String type) async {
+    final normalized = (type == 'hijri' || type == 'gregorian' || type == 'both')
+        ? type
+        : 'both';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_calendarTypeKey, normalized);
+    state = state.copyWith(calendarType: normalized);
+  }
+
+  Future<void> setHijriOffsetDays(int days) async {
+    final clamped = days.clamp(-2, 2);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_hijriOffsetKey, clamped);
+    state = state.copyWith(hijriOffsetDays: clamped);
+  }
+
+  Future<void> setHijriAutoAdjust(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_hijriAutoAdjustKey, enabled);
+    state = state.copyWith(hijriAutoAdjust: enabled);
+  }
+
   Future<void> applySyncedSettings(Map<String, dynamic> map) async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, PrayerConfig> nextConfigs = state.prayerConfigs;
@@ -432,6 +477,24 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       }
     }
 
+    final rawCalType = map['calendarType'];
+    final nextCalType = (rawCalType is String &&
+            (rawCalType == 'hijri' ||
+                rawCalType == 'gregorian' ||
+                rawCalType == 'both'))
+        ? rawCalType
+        : state.calendarType;
+    final rawOffset = map['hijriOffsetDays'];
+    final nextOffset = rawOffset is int
+        ? rawOffset.clamp(-2, 2)
+        : state.hijriOffsetDays;
+    final nextAutoHijri = map['hijriAutoAdjust'] is bool
+        ? map['hijriAutoAdjust'] as bool
+        : state.hijriAutoAdjust;
+    await prefs.setString(_calendarTypeKey, nextCalType);
+    await prefs.setInt(_hijriOffsetKey, nextOffset);
+    await prefs.setBool(_hijriAutoAdjustKey, nextAutoHijri);
+
     state = state.copyWith(
       prayerConfigs: nextConfigs,
       isRamadanModeEnabled: nextRamadan,
@@ -444,6 +507,9 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       providerModels: nextModels,
       manualActiveRoutineId: nextManualRoutine,
       clearManualActiveRoutineId: hasManualRoutine && nextManualRoutine == null,
+      calendarType: nextCalType,
+      hijriOffsetDays: nextOffset,
+      hijriAutoAdjust: nextAutoHijri,
     );
   }
 
@@ -462,6 +528,9 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_languageCodeKey);
     await prefs.remove(_autoShowWhatsNewKey);
     await prefs.remove(_manualActiveRoutineKey);
+    await prefs.remove(_calendarTypeKey);
+    await prefs.remove(_hijriOffsetKey);
+    await prefs.remove(_hijriAutoAdjustKey);
 
     final defaultConfigs = {
       'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),

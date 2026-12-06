@@ -23,6 +23,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
   final bool scrollToPrayerReaction;
   final bool allowMultiWeekdaySelection;
   final String? routineId;
+  final String? specialDayId;
 
   const TaskAdditionSheet({
     super.key,
@@ -36,6 +37,7 @@ class TaskAdditionSheet extends ConsumerStatefulWidget {
     this.scrollToPrayerReaction = false,
     this.allowMultiWeekdaySelection = false,
     this.routineId,
+    this.specialDayId,
   });
 
   @override
@@ -296,12 +298,21 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
         priority: _priority,
       );
 
-      await scheduleNotifier.updateTaskForDate(
-        originalTask: widget.taskToEdit!,
-        updatedTask: updatedTask,
-        date: widget.initialDate,
-        applyToWeeklyRoutine: _applyToWeeklyRoutine,
-      );
+      if (widget.specialDayId != null ||
+          widget.taskToEdit!.taskType == 'special_day') {
+        await scheduleNotifier.updateTask(
+          updatedTask.copyWith(
+            templateId: widget.specialDayId ?? widget.taskToEdit!.templateId,
+          ),
+        );
+      } else {
+        await scheduleNotifier.updateTaskForDate(
+          originalTask: widget.taskToEdit!,
+          updatedTask: updatedTask,
+          date: widget.initialDate,
+          applyToWeeklyRoutine: _applyToWeeklyRoutine,
+        );
+      }
 
       if (mounted) {
         Navigator.of(context).pop();
@@ -366,6 +377,7 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       endTime: endDateTime,
       taskType: _taskType,
       weekday: _taskType == 'weekly_routine' || _taskType == 'ramadan' ? _weekday : null,
+      templateId: _taskType == 'special_day' ? widget.specialDayId : null,
       routineId: _taskType == 'weekly_routine' ? widget.routineId : null,
       isSleepTime: _isSleepTime,
       prayerReaction: _prayerReaction,
@@ -373,7 +385,8 @@ class _TaskAdditionSheetState extends ConsumerState<TaskAdditionSheet> {
       priority: _priority,
     );
 
-    if (_taskType == 'single_date' || _taskType == 'special_day') {
+    if (_taskType == 'single_date' ||
+        (_taskType == 'special_day' && widget.specialDayId == null)) {
       final conflicts = scheduleNotifier.checkOverlappingTasks(newTask);
       if (conflicts.isNotEmpty) {
         _showConflictDialog(newTask, conflicts);

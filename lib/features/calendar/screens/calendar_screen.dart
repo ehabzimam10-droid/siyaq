@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/services/hijri_calendar_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/siyaq_toast.dart';
@@ -160,17 +161,30 @@ class CalendarScreen extends ConsumerWidget {
     }
   }
 
-  // التبديل بين إنجاز المهمة وإلغائها بشكل فوري وموثوق
-  void _toggleTaskCompletion(BuildContext context, WidgetRef ref, TaskItem task) {
-    final newStatus = !task.isCompleted;
-    ref.read(scheduleProvider.notifier).updateTask(
-      task.copyWith(isCompleted: newStatus),
-    );
-    if (newStatus) {
+  // تعيين حالة إنجاز المهمة ليوم محدد فقط دون تعديل الروتين الدائم
+  Future<void> _setTaskStatus(
+    BuildContext context,
+    WidgetRef ref,
+    TaskItem task,
+    DateTime date,
+    String status,
+  ) async {
+    await ref
+        .read(scheduleProvider.notifier)
+        .setTaskStatusForDate(task, date, status);
+    if (!context.mounted) return;
+    final isAr = context.isArabic;
+    if (status == 'completed') {
       SiyaqToast.show(
         context,
         context.l10n.taskDoneToast,
         type: SiyaqToastType.success,
+      );
+    } else if (status == 'skipped') {
+      SiyaqToast.show(
+        context,
+        isAr ? 'تم تحديد المهمة كغير منجزة لهذا اليوم' : 'Marked as not completed for this day',
+        type: SiyaqToastType.info,
       );
     } else {
       SiyaqToast.show(
@@ -226,20 +240,23 @@ class CalendarScreen extends ConsumerWidget {
                   Builder(
                     builder: (context) {
                       final now = DateTime.now();
-                      final localeTag = context.isArabic ? 'ar' : 'en';
+                      final isAr = context.isArabic;
+                      final localeTag = isAr ? 'ar' : 'en';
                       final l10n = context.l10n;
+                      final settings = ref.watch(settingsProvider);
                       final isToday = selectedDate.year == now.year &&
                           selectedDate.month == now.month &&
                           selectedDate.day == now.day;
 
-                      String formattedDateStr;
-                      if (screenWidth < 380) {
-                        formattedDateStr = '${selectedDate.day} / ${selectedDate.month} / ${selectedDate.year % 100}';
-                      } else if (screenWidth < 600) {
-                        formattedDateStr = '${selectedDate.day} ${DateFormat('MMM', localeTag).format(selectedDate)} ${selectedDate.year % 100}';
-                      } else {
-                        formattedDateStr = DateFormat('d MMMM yyyy', localeTag).format(selectedDate);
-                      }
+                      final formattedDateStr = HijriCalendarService.formatDate(
+                        selectedDate,
+                        calendarType: settings.calendarType,
+                        isArabic: isAr,
+                        hijriOffsetDays: settings.hijriOffsetDays,
+                        hijriAutoAdjust: settings.hijriAutoAdjust,
+                        includeWeekday: false,
+                        compact: screenWidth < 430,
+                      );
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 12.0),
@@ -585,53 +602,71 @@ class CalendarScreen extends ConsumerWidget {
     }
 
     final now = DateTime.now();
+    final isAr = context.isArabic;
+    final notifier = ref.read(scheduleProvider.notifier);
+    final tealColor = isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488);
+    final amberColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
 
     return Column(
       children: userTasks.map((task) {
         final startStr = DateFormat('hh:mm a').format(task.startTime);
         final endStr = DateFormat('hh:mm a').format(task.endTime);
         final isPast = task.endTime.isBefore(now);
+        final status = notifier.getTaskStatusForDate(task, date);
+        final isCompleted = status == 'completed';
+        final isSkipped = status == 'skipped';
+        final isOverduePending = !task.isSleepTime && status == 'pending' && isPast;
 
         final taskBadgeBg = task.isSleepTime
-            ? (isDark ? Colors.indigoAccent.withOpacity(0.15) : const Color(0xFFEEF2FF))
-            : (task.isFlexible 
-                ? (isDark ? SiyaqColors.accentGold.withOpacity(0.15) : const Color(0xFFFEF3C7))
-                : (isDark ? Colors.redAccent.withOpacity(0.15) : const Color(0xFFFEE2E2)));
+            ? (isDark ? Colors.indigoAccent.withValues(alpha: 0.15) : const Color(0xFFEEF2FF))
+            : (task.isFlexible
+                ? (isDark ? SiyaqColors.accentGold.withValues(alpha: 0.15) : const Color(0xFFFEF3C7))
+                : (isDark ? Colors.redAccent.withValues(alpha: 0.15) : const Color(0xFFFEE2E2)));
 
         final taskBadgeText = task.isSleepTime
             ? (isDark ? Colors.indigoAccent : const Color(0xFF4338CA))
-            : (task.isFlexible 
+            : (task.isFlexible
                 ? (isDark ? SiyaqColors.accentGold : const Color(0xFF92400E))
                 : (isDark ? Colors.redAccent : const Color(0xFFB91C1C)));
 
-        final isDoneOrPast = task.isCompleted || isPast;
         final mutedColor = isDark ? Colors.white38 : const Color(0xFF94A3B8);
 
-        final indicatorColor = isDoneOrPast
-            ? mutedColor
-            : (task.isSleepTime
-                ? Colors.indigoAccent
-                : (task.isFlexible 
-                    ? (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)) 
-                    : Colors.redAccent));
+        final indicatorColor = isCompleted
+            ? tealColor
+            : isSkipped
+                ? mutedColor
+                : isOverduePending
+                    ? amberColor
+                    : (task.isSleepTime
+                        ? Colors.indigoAccent
+                        : (task.isFlexible
+                            ? (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
+                            : Colors.redAccent));
 
         return Opacity(
-          opacity: isDoneOrPast ? 0.48 : 1.0,
+          opacity: isCompleted ? 0.62 : (isSkipped ? 0.52 : 1.0),
           child: Container(
             margin: const EdgeInsets.only(bottom: 8),
             child: SolariumGlassContainer(
               padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-              customBgColor: isDoneOrPast 
-                  ? (isDark ? const Color(0x08FFFFFF) : const Color(0x60E2E8F0))
-                  : null,
-              customBorderColor: isDoneOrPast 
-                  ? (isDark ? Colors.white12 : const Color(0xFFCBD5E1))
-                  : null,
+              customBgColor: isCompleted
+                  ? (isDark ? const Color(0x102DD4BF) : const Color(0x55CCFBF1))
+                  : isSkipped
+                      ? (isDark ? const Color(0x08FFFFFF) : const Color(0x60E2E8F0))
+                      : isOverduePending
+                          ? (isDark ? const Color(0x14F59E0B) : const Color(0x70FEF3C7))
+                          : null,
+              customBorderColor: isCompleted
+                  ? tealColor.withValues(alpha: 0.45)
+                  : isSkipped
+                      ? (isDark ? Colors.white12 : const Color(0xFFCBD5E1))
+                      : isOverduePending
+                          ? amberColor.withValues(alpha: 0.6)
+                          : null,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // السطر الأول: خط التمييز اللوني + زر الإنجاز + العنوان (العريض بكامل المساحة) + أزرار الإجراءات (تعديل وحذف)
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -644,66 +679,114 @@ class CalendarScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      // زر إنجاز المهمة (فوري وسلس)
-                      IconButton(
-                        icon: Icon(
-                          task.isCompleted ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                          color: task.isCompleted 
-                              ? (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488))
-                              : (isPast ? mutedColor : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF94A3B8))),
-                          size: 18,
+                      if (!task.isSleepTime) ...[
+                        IconButton(
+                          icon: Icon(
+                            isCompleted
+                                ? Icons.check_circle_rounded
+                                : isSkipped
+                                    ? Icons.cancel_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                            color: isCompleted
+                                ? tealColor
+                                : isSkipped
+                                    ? mutedColor
+                                    : isOverduePending
+                                        ? amberColor
+                                        : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF94A3B8)),
+                            size: 18,
+                          ),
+                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(3),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          tooltip: isCompleted
+                              ? context.l10n.tooltipUnmarkDone
+                              : context.l10n.tooltipMarkDone,
+                          onPressed: () => _setTaskStatus(
+                            context,
+                            ref,
+                            task,
+                            date,
+                            isCompleted ? 'pending' : 'completed',
+                          ),
                         ),
-                        constraints: const BoxConstraints(),
-                        padding: const EdgeInsets.all(3),
-                        tooltip: task.isCompleted ? context.l10n.tooltipUnmarkDone : context.l10n.tooltipMarkDone,
-                        onPressed: () => _toggleTaskCompletion(context, ref, task),
-                      ),
-                      const SizedBox(width: 6),
-                      // عنوان المهمة المتجاوب
+                        const SizedBox(width: 6),
+                      ],
                       Expanded(
                         child: Text(
                           task.title,
                           style: TextStyle(
-                            fontWeight: FontWeight.bold, 
+                            fontWeight: FontWeight.bold,
                             fontSize: isMobile ? 13.5 : 14.5,
-                            color: isDoneOrPast ? mutedColor : (isDark ? Colors.white : const Color(0xFF0F172A)),
-                            decoration: isDoneOrPast ? TextDecoration.lineThrough : null,
-                            decorationColor: mutedColor,
+                            color: (isCompleted || isSkipped)
+                                ? mutedColor
+                                : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                            decoration: isCompleted ? TextDecoration.lineThrough : null,
+                            decorationColor: tealColor,
                             decorationThickness: 2.0,
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      // زر التعديل (يتاح فقط إذا لم ينته وقت المهمة ولم تكتمل)
-                      if (!isDoneOrPast)
+                      if (isOverduePending) ...[
+                        IconButton(
+                          icon: Icon(Icons.check_rounded, color: tealColor, size: 16),
+                          tooltip: isAr ? 'تم إنجازها' : 'Mark done',
+                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(4),
+                          style: IconButton.styleFrom(
+                            backgroundColor: tealColor.withValues(alpha: 0.16),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _setTaskStatus(context, ref, task, date, 'completed'),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded, color: Colors.redAccent, size: 16),
+                          tooltip: isAr ? 'لم تُنجز / تخطي' : 'Mark skipped',
+                          constraints: const BoxConstraints(),
+                          padding: const EdgeInsets.all(4),
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.redAccent.withValues(alpha: 0.14),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () => _setTaskStatus(context, ref, task, date, 'skipped'),
+                        ),
+                        const SizedBox(width: 2),
+                      ],
+                      if (!isCompleted && !isSkipped)
                         IconButton(
                           icon: Icon(Icons.edit_outlined, color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706), size: 17),
                           tooltip: context.l10n.tooltipEditTask,
                           constraints: const BoxConstraints(),
                           padding: const EdgeInsets.all(4),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           onPressed: () => _openEditTask(context, task, date),
                         ),
-                      // زر الحذف (يتاح فقط إذا لم ينته وقت المهمة ولم تكتمل)
-                      if (!isDoneOrPast)
+                      if (!isCompleted && !isSkipped)
                         IconButton(
                           icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 17),
                           tooltip: context.l10n.tooltipDeleteTaskDay,
                           constraints: const BoxConstraints(),
                           padding: const EdgeInsets.all(4),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
                           onPressed: () => _handleDeleteTask(context, ref, task, date),
                         ),
                     ],
                   ),
-
-                  // السطر الثاني: التوقيت والوسوم تترتب بمرونة في الأسفل
                   const SizedBox(height: 5),
                   Wrap(
                     spacing: 6,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      // وقت المهمة
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
@@ -715,33 +798,32 @@ class CalendarScreen extends ConsumerWidget {
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
-                            color: isDoneOrPast ? mutedColor : (isDark ? Colors.white70 : const Color(0xFF475569)),
+                            color: (isCompleted || isSkipped) ? mutedColor : (isDark ? Colors.white70 : const Color(0xFF475569)),
                           ),
                         ),
                       ),
-                      // وسم نوع المهمة (نوم / مرن / ثابت)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(
-                          color: isDoneOrPast ? (isDark ? Colors.white10 : const Color(0xFFF1F5F9)) : taskBadgeBg,
+                          color: (isCompleted || isSkipped) ? (isDark ? Colors.white10 : const Color(0xFFF1F5F9)) : taskBadgeBg,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          task.isSleepTime 
+                          task.isSleepTime
                               ? context.l10n.badgeSleep
                               : (task.isFlexible ? context.l10n.badgeFlexible : context.l10n.badgeFixed),
                           style: TextStyle(
                             fontSize: 10,
-                            color: isDoneOrPast ? mutedColor : taskBadgeText,
+                            color: (isCompleted || isSkipped) ? mutedColor : taskBadgeText,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
                       ),
-                      if (task.isCompleted)
+                      if (isCompleted)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isDark ? SiyaqColors.accentTeal.withOpacity(0.15) : const Color(0xFFCCFBF1),
+                            color: isDark ? SiyaqColors.accentTeal.withValues(alpha: 0.15) : const Color(0xFFCCFBF1),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
@@ -753,19 +835,35 @@ class CalendarScreen extends ConsumerWidget {
                             ),
                           ),
                         )
-                      else if (isPast)
+                      else if (isSkipped)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isDark ? Colors.white10 : const Color(0xFFF1F5F9),
+                            color: isDark ? Colors.white10 : const Color(0xFFE2E8F0),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            context.l10n.badgeEnded,
+                            isAr ? 'لم تُنجز' : 'Not done',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                            ),
+                          ),
+                        )
+                      else if (isOverduePending)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: amberColor.withValues(alpha: isDark ? 0.18 : 0.16),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            isAr ? 'فات وقتها • بانتظار تأكيدك' : 'Overdue • Confirm',
                             style: TextStyle(
                               fontSize: 9.5,
                               fontWeight: FontWeight.bold,
-                              color: mutedColor,
+                              color: amberColor,
                             ),
                           ),
                         ),
@@ -773,7 +871,7 @@ class CalendarScreen extends ConsumerWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isDark ? Colors.tealAccent.withOpacity(0.15) : const Color(0xFFCCFBF1),
+                            color: isDark ? Colors.tealAccent.withValues(alpha: 0.15) : const Color(0xFFCCFBF1),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(

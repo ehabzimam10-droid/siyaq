@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/schedule_template.dart';
+import '../../../core/models/special_day_profile.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/models/weekly_schedule_profile.dart';
 import '../../../core/services/firebase_bootstrap.dart';
@@ -25,6 +26,8 @@ class CloudSnapshotData {
   final List<TaskItem> tasks;
   final List<ScheduleTemplate> templates;
   final List<WeeklyScheduleProfile> weeklyProfiles;
+  final List<SpecialDayProfile> specialDays;
+  final Map<String, Map<String, String>> taskCompletions;
   final List<Map<String, String>> aiChatMessages;
 
   const CloudSnapshotData({
@@ -33,6 +36,8 @@ class CloudSnapshotData {
     this.tasks = const [],
     this.templates = const [],
     this.weeklyProfiles = const [],
+    this.specialDays = const [],
+    this.taskCompletions = const {},
     this.aiChatMessages = const [],
   });
 }
@@ -53,7 +58,7 @@ class CloudSyncService {
     final fingerprints = <String>{};
 
     String fingerprint(TaskItem t) =>
-        '${t.title.trim()}|${t.taskType}|${t.weekday}|${t.startTime.hour}:${t.startTime.minute}|${t.endTime.hour}:${t.endTime.minute}|${t.taskType == 'single_date' || t.taskType == 'special_day' ? t.startTime.toIso8601String().substring(0, 10) : ''}';
+        '${t.title.trim()}|${t.taskType}|${t.routineId ?? ''}|${t.templateId ?? ''}|${t.weekday}|${t.startTime.hour}:${t.startTime.minute}|${t.endTime.hour}:${t.endTime.minute}|${t.taskType == 'single_date' || (t.taskType == 'special_day' && t.templateId == null) ? t.startTime.toIso8601String().substring(0, 10) : ''}';
 
     for (final t in cloud) {
       byId[t.id] = t;
@@ -82,6 +87,48 @@ class CloudSyncService {
       byId.putIfAbsent(t.id, () => t);
     }
     return byId.values.toList();
+  }
+
+  /// Merges local and cloud special day profiles cleanly by ID.
+  static List<SpecialDayProfile> mergeSpecialDays(
+    List<SpecialDayProfile> local,
+    List<SpecialDayProfile> cloud,
+  ) {
+    final byId = <String, SpecialDayProfile>{};
+    for (final s in cloud) {
+      byId[s.id] = s;
+    }
+    for (final s in local) {
+      byId.putIfAbsent(s.id, () => s);
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) => a.priority.compareTo(b.priority));
+    return list;
+  }
+
+  /// Merges local and cloud per-date task completion statuses (keeps newest 180 dates).
+  static Map<String, Map<String, String>> mergeTaskCompletions(
+    Map<String, Map<String, String>> local,
+    Map<String, Map<String, String>> cloud,
+  ) {
+    final merged = <String, Map<String, String>>{};
+    for (final e in cloud.entries) {
+      merged[e.key] = Map<String, String>.from(e.value);
+    }
+    for (final e in local.entries) {
+      final bucket = merged.putIfAbsent(e.key, () => <String, String>{});
+      for (final item in e.value.entries) {
+        bucket.putIfAbsent(item.key, () => item.value);
+      }
+    }
+    if (merged.length > 180) {
+      final sortedKeys = merged.keys.toList()..sort();
+      final dropCount = merged.length - 180;
+      for (int i = 0; i < dropCount; i++) {
+        merged.remove(sortedKeys[i]);
+      }
+    }
+    return merged;
   }
 
   /// Merges local and cloud AI chat histories, keeping the newest 100 messages.
@@ -119,6 +166,8 @@ class CloudSyncService {
     final tasks = <TaskItem>[];
     final templates = <ScheduleTemplate>[];
     final weeklyProfiles = <WeeklyScheduleProfile>[];
+    final specialDays = <SpecialDayProfile>[];
+    final taskCompletions = <String, Map<String, String>>{};
     final aiChatMessages = <Map<String, String>>[];
 
     final taskChunks = chunkSnaps.docs
@@ -183,6 +232,46 @@ class CloudSyncService {
       }
     }
 
+    final specialDayChunks = chunkSnaps.docs
+        .where((d) => d.data()['chunkType'] == 'special_days')
+        .toList();
+
+    for (final doc in specialDayChunks) {
+      final payload = doc.data()['payload'];
+      if (payload is String && payload.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payload) as List<dynamic>;
+          for (final item in decoded) {
+            if (item is Map) {
+              specialDays.add(
+                SpecialDayProfile.fromJson(Map<String, dynamic>.from(item)),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    final completionChunks = chunkSnaps.docs
+        .where((d) => d.data()['chunkType'] == 'task_completions')
+        .toList();
+
+    for (final doc in completionChunks) {
+      final payload = doc.data()['payload'];
+      if (payload is String && payload.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payload) as Map<String, dynamic>;
+          for (final entry in decoded.entries) {
+            if (entry.value is Map) {
+              taskCompletions[entry.key] = (entry.value as Map).map(
+                (k, v) => MapEntry(k.toString(), v.toString()),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     final aiChatChunks = chunkSnaps.docs
         .where((d) => d.data()['chunkType'] == 'ai_chat')
         .toList()
@@ -214,11 +303,15 @@ class CloudSyncService {
           tasks.isNotEmpty ||
           templates.isNotEmpty ||
           weeklyProfiles.isNotEmpty ||
+          specialDays.isNotEmpty ||
+          taskCompletions.isNotEmpty ||
           aiChatMessages.isNotEmpty,
       userDoc: userSnap.data(),
       tasks: tasks,
       templates: templates,
       weeklyProfiles: weeklyProfiles,
+      specialDays: specialDays,
+      taskCompletions: taskCompletions,
       aiChatMessages: aiChatMessages,
     );
   }
@@ -232,6 +325,8 @@ class CloudSyncService {
     required List<TaskItem> tasks,
     required List<ScheduleTemplate> templates,
     List<WeeklyScheduleProfile> weeklyProfiles = const [],
+    List<SpecialDayProfile> specialDays = const [],
+    Map<String, Map<String, String>> taskCompletions = const {},
     List<Map<String, String>> aiChatMessages = const [],
   }) async {
     if (!FirebaseBootstrap.isReady) return;
@@ -384,6 +479,36 @@ class CloudSyncService {
     if (!wpExists) wpData['createdAt'] = nowIso;
     batch.set(wpDocRef, wpData, SetOptions(merge: true));
 
+    // Sync special day profiles chunk
+    final sdDocRef = chunksCol.doc('special_days_0');
+    final sdExists = existingChunks.docs.any((d) => d.id == 'special_days_0');
+    final sdData = <String, dynamic>{
+      'uid': uid,
+      'chunkType': 'special_days',
+      'chunkIndex': 0,
+      'totalChunks': 1,
+      'payload': jsonEncode(specialDays.map((s) => s.toJson()).toList()),
+      'updatedAt': nowIso,
+      'schemaVersion': _schemaVersion,
+    };
+    if (!sdExists) sdData['createdAt'] = nowIso;
+    batch.set(sdDocRef, sdData, SetOptions(merge: true));
+
+    // Sync per-date task completions chunk
+    final tcDocRef = chunksCol.doc('task_completions_0');
+    final tcExists = existingChunks.docs.any((d) => d.id == 'task_completions_0');
+    final tcData = <String, dynamic>{
+      'uid': uid,
+      'chunkType': 'task_completions',
+      'chunkIndex': 0,
+      'totalChunks': 1,
+      'payload': jsonEncode(taskCompletions),
+      'updatedAt': nowIso,
+      'schemaVersion': _schemaVersion,
+    };
+    if (!tcExists) tcData['createdAt'] = nowIso;
+    batch.set(tcDocRef, tcData, SetOptions(merge: true));
+
     await batch.commit();
   }
 
@@ -472,6 +597,9 @@ class CloudSyncController extends Notifier<SyncStatus> {
               prev.autoShowWhatsNew != next.autoShowWhatsNew ||
               prev.activeAiProvider != next.activeAiProvider ||
               prev.manualActiveRoutineId != next.manualActiveRoutineId ||
+              prev.calendarType != next.calendarType ||
+              prev.hijriOffsetDays != next.hijriOffsetDays ||
+              prev.hijriAutoAdjust != next.hijriAutoAdjust ||
               !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
         _scheduleAutoPush();
@@ -532,12 +660,22 @@ class CloudSyncController extends Notifier<SyncStatus> {
           localSchedule.templates,
           snap.templates,
         );
+        final mergedSpecialDays = CloudSyncService.mergeSpecialDays(
+          localSchedule.specialDays,
+          snap.specialDays,
+        );
+        final mergedCompletions = CloudSyncService.mergeTaskCompletions(
+          localSchedule.taskCompletions,
+          snap.taskCompletions,
+        );
         await ref
             .read(scheduleProvider.notifier)
             .replaceFromSync(
               mergedTasks,
               mergedTemplates,
               weeklyProfiles: snap.weeklyProfiles,
+              specialDays: mergedSpecialDays,
+              taskCompletions: mergedCompletions,
             );
         final mergedChat = CloudSyncService.mergeAiChat(
           ref.read(aiChatProvider),
@@ -573,9 +711,12 @@ class CloudSyncController extends Notifier<SyncStatus> {
     try {
       final snap = await CloudSyncService.fetchCloudSnapshot(user.uid);
       final localSchedule = ref.read(scheduleProvider);
-      final localTotal =
-          localSchedule.allTasks.length + localSchedule.templates.length;
-      final cloudTotal = snap.tasks.length + snap.templates.length;
+      final localTotal = localSchedule.allTasks.length +
+          localSchedule.templates.length +
+          localSchedule.specialDays.length;
+      final cloudTotal = snap.tasks.length +
+          snap.templates.length +
+          snap.specialDays.length;
 
       if (!snap.exists) {
         // Brand-new cloud account -> upload guest profile, settings, and schedules
@@ -602,6 +743,8 @@ class CloudSyncController extends Notifier<SyncStatus> {
               snap.tasks,
               snap.templates,
               weeklyProfiles: snap.weeklyProfiles,
+              specialDays: snap.specialDays,
+              taskCompletions: snap.taskCompletions,
             );
         if (snap.aiChatMessages.isNotEmpty) {
           final mergedChat = CloudSyncService.mergeAiChat(
@@ -631,12 +774,22 @@ class CloudSyncController extends Notifier<SyncStatus> {
               localSchedule.templates,
               snap.templates,
             );
+            final mergedSpecialDays = CloudSyncService.mergeSpecialDays(
+              localSchedule.specialDays,
+              snap.specialDays,
+            );
+            final mergedCompletions = CloudSyncService.mergeTaskCompletions(
+              localSchedule.taskCompletions,
+              snap.taskCompletions,
+            );
             await ref
                 .read(scheduleProvider.notifier)
                 .replaceFromSync(
                   mergedTasks,
                   mergedTemplates,
                   weeklyProfiles: snap.weeklyProfiles,
+                  specialDays: mergedSpecialDays,
+                  taskCompletions: mergedCompletions,
                 );
             final mergedChat = CloudSyncService.mergeAiChat(
               ref.read(aiChatProvider),
@@ -653,6 +806,8 @@ class CloudSyncController extends Notifier<SyncStatus> {
                   snap.tasks,
                   snap.templates,
                   weeklyProfiles: snap.weeklyProfiles,
+                  specialDays: snap.specialDays,
+                  taskCompletions: snap.taskCompletions,
                 );
             await ref
                 .read(aiChatProvider.notifier)
@@ -720,6 +875,8 @@ class CloudSyncController extends Notifier<SyncStatus> {
         tasks: ref.read(scheduleProvider).allTasks,
         templates: ref.read(scheduleProvider).templates,
         weeklyProfiles: ref.read(scheduleProvider).weeklyProfiles,
+        specialDays: ref.read(scheduleProvider).specialDays,
+        taskCompletions: ref.read(scheduleProvider).taskCompletions,
         aiChatMessages: ref.read(aiChatProvider),
       );
       state = SyncStatus.synced;

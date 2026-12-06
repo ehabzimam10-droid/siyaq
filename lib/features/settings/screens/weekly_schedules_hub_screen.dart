@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/models/weekly_schedule_profile.dart';
+import '../../../core/services/hijri_calendar_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/floating_app_bar.dart';
@@ -32,7 +32,16 @@ class _WeeklySchedulesHubScreenState
     super.dispose();
   }
 
-  String _fmtDate(DateTime d) => DateFormat('yyyy/MM/dd').format(d);
+  String _fmtDate(DateTime d) {
+    final settings = ref.read(settingsProvider);
+    return HijriCalendarService.formatShortNumericOrHijri(
+      d,
+      calendarType: settings.calendarType,
+      isArabic: context.isArabic,
+      hijriOffsetDays: settings.hijriOffsetDays,
+      hijriAutoAdjust: settings.hijriAutoAdjust,
+    );
+  }
 
   Future<void> _openCreateOrEditDialog({WeeklyScheduleProfile? existing}) async {
     final isDark = Theme.of(context).brightness == Brightness.dark;

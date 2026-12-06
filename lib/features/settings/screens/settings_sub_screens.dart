@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/services/app_update_service.dart';
+import '../../../core/services/hijri_calendar_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/floating_app_bar.dart';
@@ -585,6 +586,176 @@ class GeneralSettingsScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              Divider(
+                height: 26,
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              ),
+              Text(
+                context.isArabic ? 'نظام التاريخ والتقويم' : 'Calendar System',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14.5,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                HijriCalendarService.formatDate(
+                  DateTime.now(),
+                  calendarType: settings.calendarType,
+                  isArabic: context.isArabic,
+                  hijriOffsetDays: settings.hijriOffsetDays,
+                  hijriAutoAdjust: settings.hijriAutoAdjust,
+                ),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? SiyaqColors.accentGold
+                      : const Color(0xFFB45309),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _themeChip(
+                    context: context,
+                    label: context.isArabic ? 'هجري' : 'Hijri',
+                    icon: Icons.dark_mode_rounded,
+                    selected: settings.calendarType == 'hijri',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setCalendarType('hijri'),
+                  ),
+                  const SizedBox(width: 8),
+                  _themeChip(
+                    context: context,
+                    label: context.isArabic ? 'ميلادي' : 'Gregorian',
+                    icon: Icons.calendar_today_rounded,
+                    selected: settings.calendarType == 'gregorian',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setCalendarType('gregorian'),
+                  ),
+                  const SizedBox(width: 8),
+                  _themeChip(
+                    context: context,
+                    label: context.isArabic ? 'الاثنين معاً' : 'Both',
+                    icon: Icons.date_range_rounded,
+                    selected: settings.calendarType == 'both',
+                    isDark: isDark,
+                    onTap: () => ref
+                        .read(settingsProvider.notifier)
+                        .setCalendarType('both'),
+                  ),
+                ],
+              ),
+              if (settings.calendarType != 'gregorian') ...[
+                const SizedBox(height: 10),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.hijriAutoAdjust,
+                  activeTrackColor: SiyaqColors.accentGold,
+                  title: Text(
+                    context.isArabic
+                        ? 'ضبط الهلال تلقائياً (أم القرى)'
+                        : 'Auto-adjust Hijri date (Umm al-Qura)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13.5,
+                      color: isDark ? Colors.white : const Color(0xFF0F172A),
+                    ),
+                  ),
+                  subtitle: Text(
+                    context.isArabic
+                        ? 'يتعدل التاريخ الهجري تلقائياً مع الأشهر القمرية (29 أو 30 يوماً)'
+                        : 'Automatically aligns lunar month lengths (29/30 days)',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                    ),
+                  ),
+                  onChanged: (val) => ref
+                      .read(settingsProvider.notifier)
+                      .setHijriAutoAdjust(val),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        context.isArabic
+                            ? 'تعديل يدوي إضافي للأيام الهجرية'
+                            : 'Manual Hijri day offset',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? Colors.white70
+                              : const Color(0xFF334155),
+                        ),
+                      ),
+                    ),
+                    Wrap(
+                      spacing: 4,
+                      children: [-2, -1, 0, 1, 2].map((delta) {
+                        final selected = settings.hijriOffsetDays == delta;
+                        final accent = isDark
+                            ? SiyaqColors.accentGold
+                            : const Color(0xFFD97706);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => ref
+                              .read(settingsProvider.notifier)
+                              .setHijriOffsetDays(delta),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: selected
+                                  ? accent.withValues(alpha: isDark ? 0.25 : 0.16)
+                                  : (isDark
+                                      ? Colors.white.withValues(alpha: 0.06)
+                                      : const Color(0xFFF1F5F9)),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected
+                                    ? accent
+                                    : (isDark
+                                        ? Colors.white12
+                                        : const Color(0xFFE2E8F0)),
+                              ),
+                            ),
+                            child: Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: Text(
+                                delta > 0 ? '+$delta' : '$delta',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: selected
+                                      ? FontWeight.bold
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? (isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A))
+                                      : (isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF475569)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ],
+                ),
+              ],
               Divider(
                 height: 26,
                 color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),

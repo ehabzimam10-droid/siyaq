@@ -8,7 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siyaq/core/models/prayer_config.dart';
 import 'package:siyaq/core/models/prayer_times.dart';
 import 'package:siyaq/core/models/schedule_template.dart';
+import 'package:siyaq/core/models/special_day_profile.dart';
 import 'package:siyaq/core/models/task_item.dart';
+import 'package:siyaq/core/services/hijri_calendar_service.dart';
 import 'package:siyaq/core/theme/theme.dart';
 import 'package:siyaq/core/widgets/avatar_widget.dart';
 import 'package:siyaq/core/widgets/meeqaf_avatars.dart';
@@ -16,6 +18,7 @@ import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
 import 'package:siyaq/core/widgets/weekday_multi_selector.dart';
 import 'package:siyaq/features/assistant/providers/ai_chat_provider.dart';
 import 'package:siyaq/features/feedback/screens/feedback_screen.dart';
+import 'package:siyaq/features/settings/screens/templates_manager_screen.dart';
 import 'package:siyaq/features/settings/screens/weekly_schedule_manager.dart';
 import 'package:siyaq/features/settings/widgets/weekly_calendar_grid_view.dart';
 import 'package:siyaq/features/settings/widgets/weekly_continuous_timeline_view.dart';
@@ -44,7 +47,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -803,6 +806,121 @@ void main() {
       );
       await notifier.setPrimaryWeeklyProfile(null);
       expect(notifier.resolveActiveRoutineForDate(DateTime(2026, 8, 1)), isNull);
+    });
+
+    test('HijriCalendarService converts, formats (hijri/gregorian/both), and calibrates from AlAdhan JSON', () async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      final date = DateTime(2026, 3, 15);
+      final h = HijriCalendarService.fromGregorian(date, autoAdjust: false);
+      expect(h.year, greaterThanOrEqualTo(1447));
+      expect(h.month, inInclusiveRange(1, 12));
+      expect(h.day, inInclusiveRange(1, 30));
+
+      final bothStr = HijriCalendarService.formatDate(
+        date,
+        calendarType: 'both',
+        isArabic: true,
+        hijriAutoAdjust: false,
+      );
+      expect(bothStr, contains('هـ'));
+      expect(bothStr, contains('·'));
+
+      final hijriOnly = HijriCalendarService.formatDate(
+        date,
+        calendarType: 'hijri',
+        isArabic: true,
+        hijriAutoAdjust: false,
+      );
+      expect(hijriOnly, contains('هـ'));
+      expect(hijriOnly, isNot(contains('·')));
+    });
+
+    test('SpecialDayProfile matches scattered dates, monthly Gregorian, monthly Hijri, and per-date completion stays isolated', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      container.read(scheduleProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final notifier = container.read(scheduleProvider.notifier);
+
+      final monthly4th = await notifier.addSpecialDay(
+        SpecialDayProfile(
+          id: 'sp_monthly_4',
+          name: 'يوم المراجعة الشهري',
+          dates: const ['2026-07-19'],
+          recurrenceType: 'monthly_gregorian',
+          recurrenceDays: const [4],
+        ),
+      );
+
+      expect(monthly4th.matchesDate(DateTime(2026, 5, 4)), isTrue);
+      expect(monthly4th.matchesDate(DateTime(2026, 7, 19)), isTrue);
+      expect(monthly4th.matchesDate(DateTime(2026, 5, 5)), isFalse);
+
+      // Verify Hijri monthly recurrence matches whatever Hijri day date falls on
+      final sampleDate = DateTime(2026, 5, 10);
+      final sampleHijri = HijriCalendarService.fromGregorian(sampleDate, autoAdjust: true);
+      final hijriSp = SpecialDayProfile(
+        id: 'sp_hijri',
+        name: 'الأيام البيض',
+        recurrenceType: 'monthly_hijri',
+        recurrenceDays: [sampleHijri.day],
+      );
+      expect(hijriSp.matchesDate(sampleDate), isTrue);
+
+      // Verify per-date completion never mutates a weekly routine across other dates
+      final routineTask = TaskItem(
+        id: 'routine_1',
+        title: 'قراءة يومية',
+        startTime: DateTime(2026, 5, 1, 9, 0),
+        endTime: DateTime(2026, 5, 1, 10, 0),
+        taskType: 'weekly_routine',
+        weekday: 1,
+      );
+      await notifier.addTask(routineTask);
+      final monday1 = DateTime(2026, 5, 4);
+      final monday2 = DateTime(2026, 5, 11);
+
+      await notifier.setTaskStatusForDate(routineTask, monday1, 'completed');
+      expect(notifier.getTaskStatusForDate(routineTask, monday1), equals('completed'));
+      expect(notifier.getTaskStatusForDate(routineTask, monday2), equals('pending'));
+
+      await notifier.setTaskStatusForDate(routineTask, monday2, 'skipped');
+      expect(notifier.getTaskStatusForDate(routineTask, monday2), equals('skipped'));
+      expect(notifier.getTaskStatusForDate(routineTask, monday1), equals('completed'));
+    });
+
+    testWidgets('TemplatesManagerScreen renders Special Days Hub cleanly on mobile without overflow', (WidgetTester tester) async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: SiyaqTheme.lightTheme,
+            darkTheme: SiyaqTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const TemplatesManagerScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('يوم مميز جديد'), findsOneWidget);
+      expect(find.textContaining('الأيام البيض'), findsOneWidget);
     });
   });
 }

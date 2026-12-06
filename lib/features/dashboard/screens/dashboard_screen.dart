@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/models/task_item.dart';
+import '../../../core/services/hijri_calendar_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/siyaq_toast.dart';
+import '../../settings/providers/settings_provider.dart';
 import '../../tours/tour_models.dart';
 import '../providers/schedule_provider.dart';
 import '../widgets/task_addition_sheet.dart';
@@ -99,17 +101,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  // التبديل بين إنجاز المهمة وإلغائها بشكل فوري وموثوق
-  void _toggleTaskCompletion(BuildContext context, TaskItem task) {
-    final newStatus = !task.isCompleted;
-    ref.read(scheduleProvider.notifier).updateTask(
-      task.copyWith(isCompleted: newStatus),
-    );
-    if (newStatus) {
+  // تعيين حالة المهمة ليوم محدد فقط ('completed' | 'skipped' | 'pending') دون تعديل الروتين الثابت
+  Future<void> _setTaskStatus(
+    BuildContext context,
+    TaskItem task,
+    DateTime date,
+    String status,
+  ) async {
+    await ref
+        .read(scheduleProvider.notifier)
+        .setTaskStatusForDate(task, date, status);
+    if (!context.mounted) return;
+    final isAr = context.isArabic;
+    if (status == 'completed') {
       SiyaqToast.show(
         context,
         context.l10n.taskDoneToast,
         type: SiyaqToastType.success,
+      );
+    } else if (status == 'skipped') {
+      SiyaqToast.show(
+        context,
+        isAr ? 'تم تحديد المهمة كغير منجزة لهذا اليوم' : 'Marked as not completed for today',
+        type: SiyaqToastType.info,
       );
     } else {
       SiyaqToast.show(
@@ -124,8 +138,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final l10n = context.l10n;
-    final localeTag = context.isArabic ? 'ar' : 'en';
+    final isAr = context.isArabic;
+    final localeTag = isAr ? 'ar' : 'en';
     final selectedDate = ref.watch(selectedDateProvider);
+    final settings = ref.watch(settingsProvider);
+    ref.watch(scheduleProvider);
     final prayerTimesAsync = ref.watch(prayerTimesProvider(selectedDate));
     final screenWidth = MediaQuery.of(context).size.width;
     final isMobile = screenWidth < 600;
@@ -143,16 +160,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
           data: (prayers) {
             // جلب المهام وتكييفها ديناميكياً
-            final allAdjustedTasks = ref
-                .watch(scheduleProvider.notifier)
-                .getAdjustedTasksForDate(selectedDate, prayers);
+            final notifier = ref.read(scheduleProvider.notifier);
+            final allAdjustedTasks =
+                notifier.getAdjustedTasksForDate(selectedDate, prayers);
+            final activeSpecialDay =
+                notifier.resolveSpecialDayForDate(selectedDate);
 
             // تصفية المهام وفق الفلتر النشط
             final adjustedTasks = allAdjustedTasks.where((task) {
+              final status = notifier.getTaskStatusForDate(task, selectedDate);
               if (_selectedFilter == 'remaining') {
-                return task.taskType != 'free_time' && task.taskType != 'prayer_block' && !task.isCompleted;
+                return task.taskType != 'free_time' &&
+                    task.taskType != 'prayer_block' &&
+                    !task.isSleepTime &&
+                    status == 'pending';
               } else if (_selectedFilter == 'completed') {
-                return task.isCompleted;
+                return task.taskType != 'free_time' &&
+                    task.taskType != 'prayer_block' &&
+                    status == 'completed';
               } else if (_selectedFilter == 'prayers') {
                 return task.taskType == 'prayer_block';
               } else if (_selectedFilter == 'sleep') {
@@ -161,9 +186,25 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               return true; // 'all'
             }).toList();
 
-            // حساب إحصائيات الإنجاز اليومي للمهام الفعلية
-            final actualTasks = allAdjustedTasks.where((t) => t.taskType != 'free_time' && t.taskType != 'prayer_block').toList();
-            final completedCount = actualTasks.where((t) => t.isCompleted).length;
+            // حساب إحصائيات الإنجاز اليومي للمهام الفعلية (تُحسب المنجزة فقط عند تأكيد المستخدم)
+            final now = DateTime.now();
+            final actualTasks = allAdjustedTasks
+                .where((t) =>
+                    t.taskType != 'free_time' &&
+                    t.taskType != 'prayer_block' &&
+                    !t.isSleepTime)
+                .toList();
+            final completedCount = actualTasks
+                .where((t) => notifier.getTaskStatusForDate(t, selectedDate) == 'completed')
+                .length;
+            final pendingCount = actualTasks
+                .where((t) => notifier.getTaskStatusForDate(t, selectedDate) == 'pending')
+                .length;
+            final overdueCount = actualTasks
+                .where((t) =>
+                    notifier.getTaskStatusForDate(t, selectedDate) == 'pending' &&
+                    t.endTime.isBefore(now))
+                .length;
             final totalCount = actualTasks.length;
             final progressRatio = totalCount > 0 ? (completedCount / totalCount) : 0.0;
 
@@ -314,20 +355,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                                     ),
                                   ],
                                 ),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                  decoration: BoxDecoration(
-                                    color: (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488)).withOpacity(0.15),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Text(
-                                    l10n.progressRatio(completedCount, totalCount, (progressRatio * 100).toInt()),
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (overdueCount > 0) ...[
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFF59E0B).withValues(alpha: isDark ? 0.2 : 0.16),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          isAr ? '$overdueCount بانتظار التأكيد' : '$overdueCount overdue',
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488)).withOpacity(0.15),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        l10n.progressRatio(completedCount, totalCount, (progressRatio * 100).toInt()),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -362,7 +426,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             children: [
                               _buildFilterChip('all', l10n.filterAll(allAdjustedTasks.length), isDark),
                               const SizedBox(width: 6),
-                              _buildFilterChip('remaining', l10n.filterRemaining(actualTasks.where((t) => !t.isCompleted).length), isDark),
+                              _buildFilterChip('remaining', l10n.filterRemaining(pendingCount), isDark),
                               const SizedBox(width: 6),
                               _buildFilterChip('completed', l10n.filterCompleted(completedCount), isDark),
                               const SizedBox(width: 6),
@@ -378,32 +442,70 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     // عنوان قسم الجدول والتاريخ
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              l10n.dashboardScheduleTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: isMobile ? 16 : 18,
-                                fontWeight: FontWeight.bold,
-                                color: isDark ? Colors.white : const Color(0xFF0F172A),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  l10n.dashboardScheduleTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isMobile ? 16 : 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (activeSpecialDay != null) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488))
+                                        .withValues(alpha: isDark ? 0.2 : 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.auto_awesome_rounded,
+                                        size: 12,
+                                        color: isDark ? SiyaqColors.accentTeal : const Color(0xFF0F766E),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        activeSpecialDay.name,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: isDark ? SiyaqColors.accentTeal : const Color(0xFF0F766E),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              DateFormat('EEEE, d MMMM', localeTag).format(selectedDate),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end,
-                              style: TextStyle(
-                                fontSize: isMobile ? 12 : 13,
-                                color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
-                              ),
+                          const SizedBox(height: 3),
+                          Text(
+                            HijriCalendarService.formatDate(
+                              selectedDate,
+                              calendarType: settings.calendarType,
+                              isArabic: isAr,
+                              hijriOffsetDays: settings.hijriOffsetDays,
+                              hijriAutoAdjust: settings.hijriAutoAdjust,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: isMobile ? 12 : 13,
+                              color: isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B),
                             ),
                           ),
                         ],
@@ -455,7 +557,18 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           slotWidget = _buildSleepTimeSlot(context, task, startStr, endStr, isDark, isMobile);
                         } else {
                           // 4. تصميم المهمة العادية
-                          slotWidget = _buildRegularTaskSlot(context, task, startStr, endStr, isDark, isMobile);
+                          final taskStatus =
+                              notifier.getTaskStatusForDate(task, selectedDate);
+                          slotWidget = _buildRegularTaskSlot(
+                            context,
+                            task,
+                            selectedDate,
+                            taskStatus,
+                            startStr,
+                            endStr,
+                            isDark,
+                            isMobile,
+                          );
                         }
 
                         if (index == closestIndex) {
@@ -753,37 +866,64 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  // ودجت المهمة العادية (تمييز بصري فائق وإنجاز فوري)
-  Widget _buildRegularTaskSlot(BuildContext context, TaskItem task, String start, String end, bool isDark, bool isMobile) {
+  // ودجت المهمة العادية (3 حالات واضحة لكل يوم: منجزة / بانتظار التأكيد بعد انتهاء وقتها / غير منجزة)
+  Widget _buildRegularTaskSlot(
+    BuildContext context,
+    TaskItem task,
+    DateTime selectedDate,
+    String taskStatus,
+    String start,
+    String end,
+    bool isDark,
+    bool isMobile,
+  ) {
+    final isAr = context.isArabic;
     final isPast = task.endTime.isBefore(DateTime.now());
-    final isDoneOrPast = task.isCompleted || isPast;
-    final mutedColor = isDark ? Colors.white38 : const Color(0xFF94A3B8);
+    final isCompleted = taskStatus == 'completed';
+    final isSkipped = taskStatus == 'skipped';
+    final isOverduePending = taskStatus == 'pending' && isPast;
 
-    final statusColor = task.isCompleted 
-        ? (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488))
-        : (isPast
+    final mutedColor = isDark ? Colors.white38 : const Color(0xFF94A3B8);
+    final tealColor = isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488);
+    final amberColor = isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706);
+
+    final statusColor = isCompleted
+        ? tealColor
+        : isSkipped
             ? mutedColor
-            : (task.isFlexible ? (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706)) : Colors.redAccent));
+            : isOverduePending
+                ? amberColor
+                : (task.isFlexible
+                    ? (isDark ? SiyaqColors.accentGold : const Color(0xFFD97706))
+                    : Colors.redAccent);
 
     return Opacity(
-      opacity: isDoneOrPast ? 0.48 : 1.0,
+      opacity: isCompleted ? 0.62 : (isSkipped ? 0.52 : 1.0),
       child: Container(
         margin: const EdgeInsets.only(bottom: 10.0),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            _buildTimeColumn(start, end, isDark, isMobile, isPast: isPast),
+            _buildTimeColumn(start, end, isDark, isMobile, isPast: isCompleted || isSkipped),
             _buildTimelineIndicator(statusColor),
             const SizedBox(width: 8),
             Expanded(
               child: SolariumGlassContainer(
                 padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 10.0),
-                customBgColor: isDoneOrPast
-                    ? (isDark ? const Color(0x08FFFFFF) : const Color(0x60E2E8F0))
-                    : null,
-                customBorderColor: isDoneOrPast
-                    ? (isDark ? Colors.white12 : const Color(0xFFCBD5E1))
-                    : null,
+                customBgColor: isCompleted
+                    ? (isDark ? const Color(0x102DD4BF) : const Color(0x55CCFBF1))
+                    : isSkipped
+                        ? (isDark ? const Color(0x08FFFFFF) : const Color(0x60E2E8F0))
+                        : isOverduePending
+                            ? (isDark ? const Color(0x14F59E0B) : const Color(0x70FEF3C7))
+                            : null,
+                customBorderColor: isCompleted
+                    ? tealColor.withValues(alpha: 0.45)
+                    : isSkipped
+                        ? (isDark ? Colors.white12 : const Color(0xFFCBD5E1))
+                        : isOverduePending
+                            ? amberColor.withValues(alpha: 0.6)
+                            : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
@@ -793,16 +933,34 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       children: [
                         IconButton(
                           icon: Icon(
-                            task.isCompleted ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                            color: task.isCompleted 
-                                ? (isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488))
-                                : (isPast ? mutedColor : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF94A3B8))),
+                            isCompleted
+                                ? Icons.check_circle_rounded
+                                : isSkipped
+                                    ? Icons.cancel_rounded
+                                    : Icons.radio_button_unchecked_rounded,
+                            color: isCompleted
+                                ? tealColor
+                                : isSkipped
+                                    ? mutedColor
+                                    : isOverduePending
+                                        ? amberColor
+                                        : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF94A3B8)),
                             size: 20,
                           ),
                           constraints: const BoxConstraints(),
                           padding: const EdgeInsets.all(4),
-                          tooltip: task.isCompleted ? context.l10n.tooltipUnmarkDone : context.l10n.tooltipMarkDone,
-                          onPressed: () => _toggleTaskCompletion(context, task),
+                          style: IconButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          tooltip: isCompleted
+                              ? context.l10n.tooltipUnmarkDone
+                              : context.l10n.tooltipMarkDone,
+                          onPressed: () => _setTaskStatus(
+                            context,
+                            task,
+                            selectedDate,
+                            isCompleted ? 'pending' : 'completed',
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Expanded(
@@ -811,15 +969,72 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.bold,
-                              color: isDoneOrPast ? mutedColor : (isDark ? Colors.white : const Color(0xFF0F172A)),
-                              decoration: isDoneOrPast ? TextDecoration.lineThrough : null,
-                              decorationColor: mutedColor,
+                              color: (isCompleted || isSkipped)
+                                  ? mutedColor
+                                  : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                              decoration: isCompleted ? TextDecoration.lineThrough : null,
+                              decorationColor: tealColor,
                               decorationThickness: 2.0,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (isOverduePending) ...[
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: Icon(Icons.check_rounded, size: 17, color: tealColor),
+                            tooltip: isAr ? 'تم إنجازها' : 'Mark done',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(5),
+                            style: IconButton.styleFrom(
+                              backgroundColor: tealColor.withValues(alpha: 0.16),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _setTaskStatus(
+                              context,
+                              task,
+                              selectedDate,
+                              'completed',
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            icon: const Icon(Icons.close_rounded, size: 17, color: Colors.redAccent),
+                            tooltip: isAr ? 'لم تُنجز / تخطي' : 'Mark skipped',
+                            constraints: const BoxConstraints(),
+                            padding: const EdgeInsets.all(5),
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.redAccent.withValues(alpha: 0.14),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _setTaskStatus(
+                              context,
+                              task,
+                              selectedDate,
+                              'skipped',
+                            ),
+                          ),
+                        ] else if (isSkipped) ...[
+                          const SizedBox(width: 4),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () => _setTaskStatus(
+                              context,
+                              task,
+                              selectedDate,
+                              'pending',
+                            ),
+                            child: Text(
+                              isAr ? 'تراجع' : 'Undo',
+                              style: TextStyle(fontSize: 10.5, color: amberColor, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -828,13 +1043,43 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                       runSpacing: 4,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (task.isCompleted)
-                          _buildBadge(context.l10n.badgeCompleted, isDark ? SiyaqColors.accentTeal : const Color(0xFF0F766E), isDark ? SiyaqColors.accentTeal.withOpacity(0.15) : const Color(0xFFCCFBF1))
-                        else if (isPast)
-                          _buildBadge(context.l10n.badgeEnded, mutedColor, isDark ? Colors.white10 : const Color(0xFFF1F5F9)),
+                        if (isCompleted)
+                          _buildBadge(
+                            context.l10n.badgeCompleted,
+                            isDark ? SiyaqColors.accentTeal : const Color(0xFF0F766E),
+                            isDark ? SiyaqColors.accentTeal.withValues(alpha: 0.15) : const Color(0xFFCCFBF1),
+                          )
+                        else if (isSkipped)
+                          _buildBadge(
+                            isAr ? 'لم تُنجز' : 'Not done',
+                            isDark ? Colors.white60 : const Color(0xFF64748B),
+                            isDark ? Colors.white10 : const Color(0xFFE2E8F0),
+                          )
+                        else if (isOverduePending)
+                          _buildBadge(
+                            isAr ? 'فات وقتها • بانتظار تأكيدك' : 'Overdue • Confirm',
+                            amberColor,
+                            amberColor.withValues(alpha: isDark ? 0.18 : 0.16),
+                          ),
                         if (task.isContinuation)
-                          _buildBadge(context.l10n.badgeContinuation, isDark ? Colors.tealAccent : const Color(0xFF0F766E), isDark ? Colors.tealAccent.withOpacity(0.15) : const Color(0xFFCCFBF1)),
-                        _buildBadge(task.isFlexible ? context.l10n.badgeFlexible : context.l10n.badgeFixed, isDoneOrPast ? mutedColor : (task.isFlexible ? (isDark ? SiyaqColors.accentGold : const Color(0xFF92400E)) : (isDark ? Colors.redAccent : const Color(0xFFB91C1C))), isDoneOrPast ? (isDark ? Colors.white10 : const Color(0xFFF1F5F9)) : (task.isFlexible ? (isDark ? SiyaqColors.accentGold.withOpacity(0.15) : const Color(0xFFFEF3C7)) : (isDark ? Colors.redAccent.withOpacity(0.15) : const Color(0xFFFEE2E2)))),
+                          _buildBadge(
+                            context.l10n.badgeContinuation,
+                            isDark ? Colors.tealAccent : const Color(0xFF0F766E),
+                            isDark ? Colors.tealAccent.withValues(alpha: 0.15) : const Color(0xFFCCFBF1),
+                          ),
+                        _buildBadge(
+                          task.isFlexible ? context.l10n.badgeFlexible : context.l10n.badgeFixed,
+                          (isCompleted || isSkipped)
+                              ? mutedColor
+                              : (task.isFlexible
+                                  ? (isDark ? SiyaqColors.accentGold : const Color(0xFF92400E))
+                                  : (isDark ? Colors.redAccent : const Color(0xFFB91C1C))),
+                          (isCompleted || isSkipped)
+                              ? (isDark ? Colors.white10 : const Color(0xFFF1F5F9))
+                              : (task.isFlexible
+                                  ? (isDark ? SiyaqColors.accentGold.withValues(alpha: 0.15) : const Color(0xFFFEF3C7))
+                                  : (isDark ? Colors.redAccent.withValues(alpha: 0.15) : const Color(0xFFFEE2E2))),
+                        ),
                         if (task.description.isNotEmpty)
                           Text(
                             task.description,
@@ -842,7 +1087,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: isDoneOrPast ? mutedColor : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B)),
+                              color: (isCompleted || isSkipped)
+                                  ? mutedColor
+                                  : (isDark ? SiyaqColors.darkTextSecondary : const Color(0xFF64748B)),
                             ),
                           ),
                       ],

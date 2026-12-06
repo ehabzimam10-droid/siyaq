@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/theme/colors.dart';
@@ -6,6 +7,7 @@ import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/siyaq_toast.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
+import '../../assistant/services/ai_service.dart';
 import '../../auth/providers/user_profile_provider.dart';
 import '../../auth/services/auth_service.dart';
 import '../../settings/providers/settings_provider.dart';
@@ -35,6 +37,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
   bool _isAdmin = false;
   TabController? _tabController;
   bool _loadingAdmin = false;
+  bool _summarizingAdmin = false;
   List<FeedbackReport> _allReports = const [];
   String _adminFilter = 'all';
 
@@ -606,18 +609,211 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
     );
   }
 
+  String _buildDigestText(List<FeedbackReport> reports, bool isAr) {
+    final buf = StringBuffer();
+    buf.writeln(isAr ? 'ملخص بلاغات واقتراحات ميقاف (${reports.length}):' : 'Meeqaf Feedback Digest (${reports.length}):');
+    for (int i = 0; i < reports.length; i++) {
+      final r = reports[i];
+      buf.writeln(
+        '${i + 1}. [${_typeLabel(r.type, isAr)} | ${_statusLabel(r.status, isAr)}] ${r.title}',
+      );
+      buf.writeln('   ${r.message.replaceAll('\n', ' ')}');
+    }
+    return buf.toString();
+  }
+
+  Future<void> _summarizeReportsWithAi(
+    List<FeedbackReport> reports,
+    bool isDark,
+    bool isAr,
+  ) async {
+    if (reports.isEmpty) {
+      SiyaqToast.show(
+        context,
+        isAr ? 'لا توجد بلاغات لتلخيصها حالياً' : 'No reports to summarize',
+        type: SiyaqToastType.info,
+      );
+      return;
+    }
+    setState(() => _summarizingAdmin = true);
+    try {
+      final settings = ref.read(settingsProvider);
+      final providerId = settings.activeAiProvider;
+      final apiKey = settings.apiKeys[providerId] ?? '';
+      final model = settings.providerModels[providerId];
+      final customEndpoint = settings.customEndpoints[providerId];
+
+      final digest = _buildDigestText(reports.take(35).toList(), isAr);
+      final summary = await AIService.runCustomPrompt(
+        providerId: providerId,
+        apiKey: apiKey,
+        model: model,
+        customEndpoint: customEndpoint,
+        isArabic: isAr,
+        systemPrompt: isAr
+            ? 'أنت مساعد لمطور تطبيق ميقاف. لخّص البلاغات والاقتراحات بأسلوب واضح ومباشر بدون مصطلحات برمجية معقدة، وقسّمها إلى: 1) أهم المشاكل العاجلة، 2) أكثر الميزات المطلوبة، 3) التحسينات المقترحة، 4) خطة الأولوية المقترحة.'
+            : 'You assist the developer of Meeqaf. Summarize user feedback concisely in plain language grouped into: 1) Urgent Bugs, 2) Top Requested Features, 3) Improvements, 4) Suggested Priority.',
+        userPrompt: digest,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          title: Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_rounded,
+                color: isDark ? SiyaqColors.accentGold : const Color(0xFFD97706),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isAr ? 'التلخيص الذكي للبلاغات' : 'AI Feedback Summary',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16.5,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                summary,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.55,
+                  color: isDark ? Colors.white70 : const Color(0xFF334155),
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton.icon(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: summary));
+                SiyaqToast.show(
+                  context,
+                  isAr ? 'تم نسخ التلخيص' : 'Summary copied',
+                  type: SiyaqToastType.success,
+                );
+              },
+              icon: const Icon(Icons.copy_rounded, size: 16),
+              label: Text(isAr ? 'نسخ' : 'Copy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: SiyaqColors.accentGold,
+                foregroundColor:
+                    isDark ? const Color(0xFF0F172A) : Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(isAr ? 'إغلاق' : 'Close'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _summarizingAdmin = false);
+    }
+  }
+
   Widget _buildAdminInboxTab(bool isDark, bool isAr) {
     final filtered = _allReports.where((r) {
       if (_adminFilter == 'all') return true;
       if (_adminFilter == 'new') return r.status == 'new';
       return r.type == _adminFilter;
     }).toList();
+    final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
 
     return RefreshIndicator(
       onRefresh: _loadReports,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         children: [
+          SolariumGlassContainer(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            borderRadius: 18,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor:
+                        isDark ? const Color(0xFF0F172A) : Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _summarizingAdmin
+                      ? null
+                      : () => _summarizeReportsWithAi(filtered, isDark, isAr),
+                  icon: _summarizingAdmin
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome_rounded, size: 17),
+                  label: Text(
+                    isAr
+                        ? 'تلخيص ذكي بالذكاء الاصطناعي'
+                        : 'AI Smart Summary',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor:
+                        isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488),
+                    side: BorderSide(
+                      color: (isDark
+                              ? SiyaqColors.accentTeal
+                              : const Color(0xFF0D9488))
+                          .withValues(alpha: 0.45),
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: filtered.isEmpty
+                      ? null
+                      : () {
+                          final digest = _buildDigestText(filtered, isAr);
+                          Clipboard.setData(ClipboardData(text: digest));
+                          SiyaqToast.show(
+                            context,
+                            isAr
+                                ? 'تم نسخ البلاغات جاهزة للصق في Gemini'
+                                : 'Reports copied for Gemini',
+                            type: SiyaqToastType.success,
+                          );
+                        },
+                  icon: const Icon(Icons.copy_all_rounded, size: 17),
+                  label: Text(
+                    isAr ? 'نسخ البلاغات لـ Gemini' : 'Copy for Gemini',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           Wrap(
             spacing: 8,
             runSpacing: 8,

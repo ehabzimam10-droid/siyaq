@@ -66,7 +66,8 @@ void main() {
       expect(
         find.byWidgetPredicate((w) =>
             w is Text &&
-            (w.data == '10 يوليو 2026' || w.data == '١٠ يوليو ٢٠٢٦')),
+            w.data != null &&
+            (w.data!.contains('10 يوليو 2026') || w.data!.contains('١٠ يوليو ٢٠٢٦'))),
         findsOneWidget,
       );
     });
@@ -114,7 +115,8 @@ void main() {
       expect(
         find.byWidgetPredicate((w) =>
             w is Text &&
-            (w.data == '29 فبراير 2024' || w.data == '٢٩ فبراير ٢٠٢٤')),
+            w.data != null &&
+            (w.data!.contains('29 فبراير 2024') || w.data!.contains('٢٩ فبراير ٢٠٢٤'))),
         findsOneWidget,
       );
     });
@@ -137,7 +139,8 @@ void main() {
       expect(
         find.byWidgetPredicate((w) =>
             w is Text &&
-            (w.data == '10 يوليو 2036' || w.data == '١٠ يوليو ٢٠٣٦')),
+            w.data != null &&
+            (w.data!.contains('10 يوليو 2036') || w.data!.contains('١٠ يوليو ٢٠٣٦'))),
         findsOneWidget,
       );
     });
@@ -160,7 +163,8 @@ void main() {
       expect(
         find.byWidgetPredicate((w) =>
             w is Text &&
-            (w.data == '10 يوليو 2016' || w.data == '١٠ يوليو ٢٠١٦')),
+            w.data != null &&
+            (w.data!.contains('10 يوليو 2016') || w.data!.contains('١٠ يوليو ٢٠١٦'))),
         findsOneWidget,
       );
     });

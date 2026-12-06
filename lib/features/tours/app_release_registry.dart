@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.0.4';
+  static const String currentVersion = '2.1.0';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -225,6 +225,24 @@ class AppReleaseRegistry {
         'Subtle color-coded prayer windows on the timeline with clear visual pause/shift/cancel indicators on overlapping tasks and zero fake entries.',
         'Added a 7-day Week Calendar Grid view to scan your entire week at a glance.',
         'Added a built-in Feedback & Bug Report box to reach the developer directly.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.1.0',
+      buildNumber: 9,
+      titleAr: 'الأيام المميزة المتقدمة، التقويم الهجري والميلادي، ومنطق إنجاز أدق',
+      titleEn: 'Advanced Special Days, Hijri & Gregorian Calendar, Smarter Completion',
+      bulletsAr: [
+        'إعادة تصميم قسم الأيام المميزة لإنشاء عدة أيام بأسماء مخصصة وتطبيقها على تواريخ متفرقة أو تكرار شهري وسنوي (هجري وميلادي) مع محرر خط زمني وميزة استيراد المهام.',
+        'دعم كامل للتاريخ الهجري والميلادي (أو الاثنين معاً) في أرجاء التطبيق مع ضبط تلقائي لأشهر أم القرى القمرية وإمكانية التعديل اليدوي.',
+        'تطوير منطق إنجاز المهام في الصفحة الرئيسية والتقويم: لا تُحتسب أي مهمة منجزة تلقائياً عند انتهاء وقتها، بل تظهر بحالة «فات وقتها» مع أزرار سريعة لتأكيد إنجازها أو تخطيها لكل يوم على حدة.',
+        'إضافة ميزة التلخيص الذكي بالذكاء الاصطناعي ونسخ ملخص البلاغات في صندوق الدعم والمطور.',
+      ],
+      bulletsEn: [
+        'Redesigned Special Days to support multiple named schedules, scattered dates, monthly/yearly Hijri or Gregorian recurrences, timeline editing, and weekday import.',
+        'Full Hijri, Gregorian, or dual calendar display across the app with automatic Umm al-Qura lunar calibration and optional manual offset.',
+        'Smarter per-date task completion in Home & Calendar: overdue tasks never auto-complete and now offer quick Done or Skip actions without altering your weekly routine.',
+        'Added AI Smart Summary and one-tap digest copy inside the Creator Feedback Inbox.',
       ],
     ),
   ];
