@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 import '../../../core/services/firebase_bootstrap.dart';
 import '../../auth/services/auth_service.dart';
@@ -70,6 +72,8 @@ class FeedbackReport {
 class FeedbackService {
   static const String adminEmail = 'ehab.zimam1@gmail.com';
   static const String _collection = 'feedback';
+  static const String _googleWorkspaceBridgeUrl =
+      'https://script.google.com/macros/s/AKfycbxH4SYULaSHBC_VKEuLnuyAi64Y6yMlsjv-MinljX6qV1gcDF4b3oAcqxovr4Cnaa_X/exec';
 
   static bool isCurrentUserAdmin() {
     final user = AuthService.currentUser;
@@ -126,15 +130,21 @@ class FeedbackService {
     final id = const Uuid().v4();
     final nowIso = DateTime.now().toUtc().toIso8601String();
 
+    final safeTitle =
+        cleanTitle.length > 140 ? cleanTitle.substring(0, 140) : cleanTitle;
+    final safeMsg =
+        cleanMsg.length > 4000 ? cleanMsg.substring(0, 4000) : cleanMsg;
+    final platform = currentPlatformLabel();
+
     await FirebaseFirestore.instance.collection(_collection).doc(id).set({
       'type': type,
-      'title': cleanTitle.length > 140 ? cleanTitle.substring(0, 140) : cleanTitle,
-      'message': cleanMsg.length > 4000 ? cleanMsg.substring(0, 4000) : cleanMsg,
+      'title': safeTitle,
+      'message': safeMsg,
       'contactEmail': validEmail,
       'uid': user?.uid,
       'displayName': cleanName,
       'appVersion': AppReleaseRegistry.currentVersion,
-      'platform': currentPlatformLabel(),
+      'platform': platform,
       'locale': locale,
       'themeMode': themeMode,
       'status': 'new',
@@ -142,6 +152,37 @@ class FeedbackService {
       'createdAt': nowIso,
       'updatedAt': nowIso,
     });
+
+    // Silently forward to Google Workspace bridge (Gmail + Drive Feedback Log)
+    await _forwardToGoogleBridge({
+      'id': id,
+      'type': type,
+      'title': safeTitle,
+      'message': safeMsg,
+      'contactEmail': validEmail,
+      'displayName': cleanName,
+      'appVersion': AppReleaseRegistry.currentVersion,
+      'platform': platform,
+      'createdAt': nowIso,
+    });
+  }
+
+  static Future<void> _forwardToGoogleBridge(
+    Map<String, dynamic> payload,
+  ) async {
+    if (_googleWorkspaceBridgeUrl.isEmpty) return;
+    try {
+      await http
+          .post(
+            Uri.parse(_googleWorkspaceBridgeUrl),
+            // text/plain avoids CORS preflight OPTIONS on Flutter Web while Apps Script parses JSON normally
+            headers: const {'Content-Type': 'text/plain; charset=utf-8'},
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint('Feedback bridge forward skipped: $e');
+    }
   }
 
   static Future<List<FeedbackReport>> fetchMyReports(String uid) async {

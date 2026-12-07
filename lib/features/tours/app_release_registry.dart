@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.1.0';
+  static const String currentVersion = '2.1.1';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -236,13 +236,23 @@ class AppReleaseRegistry {
         'إعادة تصميم قسم الأيام المميزة لإنشاء عدة أيام بأسماء مخصصة وتطبيقها على تواريخ متفرقة أو تكرار شهري وسنوي (هجري وميلادي) مع محرر خط زمني وميزة استيراد المهام.',
         'دعم كامل للتاريخ الهجري والميلادي (أو الاثنين معاً) في أرجاء التطبيق مع ضبط تلقائي لأشهر أم القرى القمرية وإمكانية التعديل اليدوي.',
         'تطوير منطق إنجاز المهام في الصفحة الرئيسية والتقويم: لا تُحتسب أي مهمة منجزة تلقائياً عند انتهاء وقتها، بل تظهر بحالة «فات وقتها» مع أزرار سريعة لتأكيد إنجازها أو تخطيها لكل يوم على حدة.',
-        'إضافة ميزة التلخيص الذكي بالذكاء الاصطناعي ونسخ ملخص البلاغات في صندوق الدعم والمطور.',
       ],
       bulletsEn: [
         'Redesigned Special Days to support multiple named schedules, scattered dates, monthly/yearly Hijri or Gregorian recurrences, timeline editing, and weekday import.',
         'Full Hijri, Gregorian, or dual calendar display across the app with automatic Umm al-Qura lunar calibration and optional manual offset.',
         'Smarter per-date task completion in Home & Calendar: overdue tasks never auto-complete and now offer quick Done or Skip actions without altering your weekly routine.',
-        'Added AI Smart Summary and one-tap digest copy inside the Creator Feedback Inbox.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.1.1',
+      buildNumber: 10,
+      titleAr: 'تحسين وصول البلاغات والاقتراحات',
+      titleEn: 'Faster & More Reliable Feedback Delivery',
+      bulletsAr: [
+        'تحسين سرعة وموثوقية وصول البلاغات والاقتراحات لضمان متابعتها والرد عليها بشكل أسرع.',
+      ],
+      bulletsEn: [
+        'Improved reliability and delivery speed for user feedback and suggestions.',
       ],
     ),
   ];
