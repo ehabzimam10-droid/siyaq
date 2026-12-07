@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/services/app_analytics_service.dart';
 import '../../../core/services/meeqaf_native_bridge.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/theme/colors.dart';
@@ -22,6 +23,12 @@ class _NotificationsSettingsScreenState
     extends ConsumerState<NotificationsSettingsScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _sendingTest = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AppAnalyticsService.trackFeatureUsed('notifications');
+  }
 
   @override
   void dispose() {
@@ -124,6 +131,113 @@ class _NotificationsSettingsScreenState
     }
   }
 
+  Future<void> _showAddCustomOffsetDialog() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = context.isArabic;
+    final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
+    final controller = TextEditingController();
+    String? errorText;
+
+    final added = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text(
+            isAr ? 'إضافة وقت تنبيه مخصص' : 'Add Custom Pre-Reminder',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                isAr
+                    ? 'اكتب عدد الدقائق قبل الموعد (من 1 إلى 120 دقيقة، مثال: 7 أو 20):'
+                    : 'Enter minutes before the event (1 to 120 min, e.g. 7 or 20):',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: isDark ? Colors.white70 : const Color(0xFF475569),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                style: TextStyle(
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  fontWeight: FontWeight.bold,
+                ),
+                decoration: InputDecoration(
+                  hintText: isAr ? 'مثال: 7' : 'e.g. 7',
+                  suffixText: isAr ? 'دقيقة' : 'min',
+                  errorText: errorText,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor:
+                    isDark ? const Color(0xFF0F172A) : Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () {
+                final val = int.tryParse(controller.text.trim());
+                if (val == null || val < 1 || val > 120) {
+                  setDState(() {
+                    errorText = isAr
+                        ? 'أدخل رقماً صحيحاً بين 1 و 120'
+                        : 'Enter a number between 1 and 120';
+                  });
+                  return;
+                }
+                Navigator.pop(ctx, val);
+              },
+              child: Text(isAr ? 'إضافة' : 'Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+
+    if (added != null && mounted) {
+      final current = ref.read(settingsProvider).reminderOffsetsMinutes;
+      if (!current.contains(added)) {
+        await ref
+            .read(settingsProvider.notifier)
+            .setReminderOffsetsMinutes([...current, added]);
+      }
+      if (mounted) {
+        SiyaqToast.show(
+          context,
+          isAr
+              ? 'تمت إضافة تنبيه قبل $added دقيقة ✨'
+              : 'Added reminder $added min before ✨',
+          type: SiyaqToastType.success,
+        );
+      }
+    }
+  }
+
   Future<void> _pinWidget(String type) async {
     final isAr = context.isArabic;
     if (!MeeqafNativeBridge.isAndroid) {
@@ -137,6 +251,7 @@ class _NotificationsSettingsScreenState
       return;
     }
     final requested = await MeeqafNativeBridge.requestPinHomeWidget(type);
+    AppAnalyticsService.trackFeatureUsed('widgets', isWidgetPin: true);
     if (!mounted) return;
     if (requested) {
       SiyaqToast.show(
@@ -406,8 +521,8 @@ class _NotificationsSettingsScreenState
                             const SizedBox(height: 6),
                             Text(
                               isAr
-                                  ? 'التنبيه المسبق قبل الموعد'
-                                  : 'Pre-reminder Lead Time',
+                                  ? 'التنبيه المسبق قبل الموعد (يمكن اختيار أكثر من وقت)'
+                                  : 'Pre-reminder Lead Times (Select Multiple)',
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
@@ -416,26 +531,96 @@ class _NotificationsSettingsScreenState
                                     : const Color(0xFF0F172A),
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            Text(
+                              settings.reminderOffsetsMinutes.isEmpty
+                                  ? (isAr
+                                      ? 'الحالي: تنبيه عند دخول الموعد فقط'
+                                      : 'Active: At start time only')
+                                  : (isAr
+                                      ? 'التنبيهات النشطة: ${settings.reminderOffsetsMinutes.map((m) => 'قبل $m د').join('، ')}'
+                                      : 'Active: ${settings.reminderOffsetsMinutes.map((m) => '${m}m before').join(', ')}'),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: accent,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                             const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [0, 5, 10, 15, 30].map((mins) {
-                                final sel =
-                                    settings.reminderMinutesBefore == mins;
-                                final label = mins == 0
-                                    ? (isAr ? 'عند الموعد فقط' : 'At start only')
-                                    : (isAr ? 'قبل $mins د' : '${mins}m before');
-                                return ChoiceChip(
-                                  label: Text(label),
-                                  selected: sel,
-                                  selectedColor: accent.withValues(
-                                    alpha: isDark ? 0.3 : 0.22,
-                                  ),
-                                  onSelected: (_) =>
-                                      notifier.setReminderMinutesBefore(mins),
+                            Builder(
+                              builder: (_) {
+                                const presets = [5, 10, 15, 30, 60];
+                                final activeOffsets =
+                                    settings.reminderOffsetsMinutes;
+                                final customOffsets = activeOffsets
+                                    .where((m) => !presets.contains(m))
+                                    .toList();
+                                return Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    ChoiceChip(
+                                      label: Text(
+                                        isAr
+                                            ? 'عند الموعد فقط'
+                                            : 'At start only',
+                                      ),
+                                      selected: activeOffsets.isEmpty,
+                                      selectedColor: accent.withValues(
+                                        alpha: isDark ? 0.3 : 0.22,
+                                      ),
+                                      onSelected: (_) => notifier
+                                          .setReminderOffsetsMinutes(const []),
+                                    ),
+                                    ...presets.map((mins) {
+                                      final sel = activeOffsets.contains(mins);
+                                      return FilterChip(
+                                        label: Text(
+                                          isAr ? 'قبل $mins د' : '${mins}m',
+                                        ),
+                                        selected: sel,
+                                        selectedColor: accent.withValues(
+                                          alpha: isDark ? 0.3 : 0.22,
+                                        ),
+                                        checkmarkColor: accent,
+                                        onSelected: (_) =>
+                                            notifier.toggleReminderOffset(mins),
+                                      );
+                                    }),
+                                    ...customOffsets.map((mins) {
+                                      return InputChip(
+                                        label: Text(
+                                          isAr ? 'قبل $mins د' : '${mins}m',
+                                        ),
+                                        selected: true,
+                                        selectedColor: teal.withValues(
+                                          alpha: isDark ? 0.3 : 0.2,
+                                        ),
+                                        deleteIconColor: isDark
+                                            ? Colors.white70
+                                            : const Color(0xFF334155),
+                                        onDeleted: () =>
+                                            notifier.toggleReminderOffset(mins),
+                                      );
+                                    }),
+                                    ActionChip(
+                                      avatar: Icon(
+                                        Icons.add_alarm_rounded,
+                                        size: 16,
+                                        color: teal,
+                                      ),
+                                      label: Text(
+                                        isAr ? 'وقت مخصص +' : '+ Custom',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          color: teal,
+                                        ),
+                                      ),
+                                      onPressed: _showAddCustomOffsetDialog,
+                                    ),
+                                  ],
                                 );
-                              }).toList(),
+                              },
                             ),
                             Divider(
                               height: 24,
@@ -694,8 +879,8 @@ class _NotificationsSettingsScreenState
                         const SizedBox(height: 6),
                         Text(
                           isAr
-                              ? 'تابع صلاتك القادمة وأنجز مهامك بضغطة زر مباشرة من الشاشة الرئيسية لهاتفك دون الحاجة لفتح التطبيق كل مرة.'
-                              : 'Track your next prayer and check off tasks right from your phone Home Screen without opening the app.',
+                              ? 'ودجتات زجاجية أنيقة تتكيف تلقائياً مع الوضع الفاتح والداكن لجهازك — اختر الشكل الذي يناسب شاشتك الرئيسية وأضفه بضغطة زر.'
+                              : 'Frosted glass widgets that automatically adapt to your device Light & Dark Mode — pick any style and add it in one tap.',
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.45,
@@ -706,15 +891,29 @@ class _NotificationsSettingsScreenState
                         ),
                         const SizedBox(height: 12),
 
-                        // Visual Mini Preview of the 4x2 Widget
+                        // Visual Mini Preview (Adapts to Light/Dark Mode just like Home Screen)
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0F172A),
+                            gradient: LinearGradient(
+                              begin: Alignment.topRight,
+                              end: Alignment.bottomLeft,
+                              colors: isDark
+                                  ? const [
+                                      Color(0xCC162540),
+                                      Color(0xC20B172A),
+                                    ]
+                                  : const [
+                                      Color(0xEBFFFFFF),
+                                      Color(0xD8EEF2F9),
+                                    ],
+                            ),
                             borderRadius: BorderRadius.circular(18),
                             border: Border.all(
-                              color: SiyaqColors.accentGold
-                                  .withValues(alpha: 0.45),
+                              color: isDark
+                                  ? SiyaqColors.accentGold
+                                      .withValues(alpha: 0.4)
+                                  : const Color(0xFFCBD5E1),
                             ),
                           ),
                           child: Column(
@@ -722,105 +921,124 @@ class _NotificationsSettingsScreenState
                             children: [
                               Row(
                                 children: [
-                                  const Text(
-                                    'ميقاف',
-                                    style: TextStyle(
-                                      color: SiyaqColors.accentGold,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
+                                  Expanded(
+                                    child: Text(
+                                      isAr ? '🕌 مواقيت الصلاة' : '🕌 Prayer Times',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: accent,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
                                     ),
                                   ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: SiyaqColors.accentGold
-                                          .withValues(alpha: 0.18),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
                                     child: Text(
-                                      isAr
-                                          ? '🕌 العصر · 03:40 م'
-                                          : '🕌 Asr · 03:40 PM',
-                                      style: const TextStyle(
-                                        color: Color(0xFFFDE68A),
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.bold,
+                                      isAr ? 'تكيف تلقائي فاتح/داكن' : 'Auto Day/Night',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: isDark
+                                            ? Colors.white54
+                                            : const Color(0xFF64748B),
+                                        fontSize: 10,
                                       ),
                                     ),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 8),
-                              _previewTaskRow(
-                                isAr ? 'قراءة الورد اليومي' : 'Daily Reading',
-                                '04:15 PM',
-                                done: true,
-                              ),
-                              const SizedBox(height: 5),
-                              _previewTaskRow(
-                                isAr ? 'إنهاء المشروع' : 'Finish Project',
-                                '05:00 PM',
-                                done: false,
+                              Row(
+                                children: [
+                                  _previewPrayerCell(isAr ? 'الفجر' : 'Fajr', '4:42', isDark: isDark, active: false),
+                                  const SizedBox(width: 4),
+                                  _previewPrayerCell(isAr ? 'الظهر' : 'Dhuhr', '12:08', isDark: isDark, active: false),
+                                  const SizedBox(width: 4),
+                                  _previewPrayerCell(isAr ? 'العصر' : 'Asr', '3:32', isDark: isDark, active: true),
+                                  const SizedBox(width: 4),
+                                  _previewPrayerCell(isAr ? 'المغرب' : 'Maghrib', '5:56', isDark: isDark, active: false),
+                                  const SizedBox(width: 4),
+                                  _previewPrayerCell(isAr ? 'العشاء' : 'Isha', '7:26', isDark: isDark, active: false),
+                                ],
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 12),
 
-                        ElevatedButton.icon(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: teal,
-                            foregroundColor: isDark
-                                ? const Color(0xFF0F172A)
-                                : Colors.white,
-                            minimumSize: const Size(double.infinity, 44),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          onPressed: () => _pinWidget('tasks'),
-                          icon: const Icon(Icons.view_agenda_rounded, size: 18),
-                          label: Text(
-                            isAr
-                                ? 'إضافة ودجت مهام اليوم والصلاة (4×2)'
-                                : 'Add Today Tasks & Prayer Widget (4x2)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
+                        _widgetPinCard(
+                          icon: Icons.mosque_rounded,
+                          title: isAr
+                              ? 'ودجت مواقيت الصلاة فقط (4×1)'
+                              : 'Prayer Times Only Widget (4x1)',
+                          subtitle: isAr
+                              ? 'يعرض الصلوات الخمس بجانب بعضها مع إبراز الصلاة القادمة باللون الذهبي'
+                              : 'Shows all 5 prayers side-by-side with the next prayer highlighted',
+                          color: accent,
+                          isDark: isDark,
+                          badge: isAr ? 'جديد' : 'NEW',
+                          onTap: () => _pinWidget('prayers'),
                         ),
                         const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: accent,
-                            side: BorderSide(
-                                color: accent.withValues(alpha: 0.55)),
-                            minimumSize: const Size(double.infinity, 44),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          onPressed: () => _pinWidget('compact'),
-                          icon: const Icon(Icons.crop_square_rounded, size: 18),
-                          label: Text(
-                            isAr
-                                ? 'إضافة الودجت المصغّر السريع (2×2)'
-                                : 'Add Compact Quick-Check Widget (2x2)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
-                          ),
+                        _widgetPinCard(
+                          icon: Icons.view_agenda_rounded,
+                          title: isAr
+                              ? 'ودجت مهام اليوم والصلاة (4×2)'
+                              : 'Today Tasks & Prayer Widget (4x2)',
+                          subtitle: isAr
+                              ? 'الصلاة القادمة + أهم 4 مهام مع زر إنجاز فوري من الشاشة الرئيسية'
+                              : 'Next prayer + top 4 tasks with instant 1-tap check-off',
+                          color: teal,
+                          isDark: isDark,
+                          onTap: () => _pinWidget('tasks'),
                         ),
                         const SizedBox(height: 8),
+                        _widgetPinCard(
+                          icon: Icons.donut_large_rounded,
+                          title: isAr
+                              ? 'ودجت إنجاز اليوم والإحصاءات (2×2)'
+                              : 'Today Progress & Stats Widget (2x2)',
+                          subtitle: isAr
+                              ? 'نسبة الإنجاز المئوية + شريط التقدم + المهام المتبقية والصلاة القادمة'
+                              : 'Completion percentage, progress bar, remaining count & next prayer',
+                          color: const Color(0xFF0EA5E9),
+                          isDark: isDark,
+                          badge: isAr ? 'جديد' : 'NEW',
+                          onTap: () => _pinWidget('progress'),
+                        ),
+                        const SizedBox(height: 8),
+                        _widgetPinCard(
+                          icon: Icons.calendar_view_day_rounded,
+                          title: isAr
+                              ? 'ودجت الأجندة اليومية الكاملة (4×3)'
+                              : 'Full Daily Agenda Widget (4x3)',
+                          subtitle: isAr
+                              ? 'قائمة موسّعة حتى 6 مهام متتالية مع تفاعل مباشر وتنبيه المهام الفائتة'
+                              : 'Expanded list of up to 6 interactive tasks with overdue highlight',
+                          color: const Color(0xFF8B5CF6),
+                          isDark: isDark,
+                          badge: isAr ? 'جديد' : 'NEW',
+                          onTap: () => _pinWidget('agenda'),
+                        ),
+                        const SizedBox(height: 8),
+                        _widgetPinCard(
+                          icon: Icons.crop_square_rounded,
+                          title: isAr
+                              ? 'الودجت المصغّر للمهمة الحالية (2×2)'
+                              : 'Compact Current Task Widget (2x2)',
+                          subtitle: isAr
+                              ? 'مربع أنيق يعرض مهمتك الحالية والصلاة القادمة مع زر تم الإنجاز'
+                              : 'Minimal tile showing your current task, next prayer & Done button',
+                          color: accent,
+                          isDark: isDark,
+                          onTap: () => _pinWidget('compact'),
+                        ),
+                        const SizedBox(height: 10),
                         Text(
                           isAr
-                              ? 'تلميح: يمكنك أيضاً إضافتهما بالضغط المطوّل على الشاشة الرئيسية ← الأدوات (Widgets) ← ميقاف، وتكبيرهما أو تصغيرهما حسب رغبتك.'
+                              ? 'تلميح: يمكنك أيضاً إضافتها بالضغط المطوّل على الشاشة الرئيسية ← الأدوات (Widgets) ← ميقاف، وتكبيرها أو تصغيرها بحرية.'
                               : 'Tip: You can also long-press your Home Screen → Widgets → Meeqaf and resize them freely.',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -841,58 +1059,159 @@ class _NotificationsSettingsScreenState
     );
   }
 
-  Widget _previewTaskRow(String title, String time, {required bool done}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
+  Widget _previewPrayerCell(
+    String name,
+    String time, {
+    required bool isDark,
+    required bool active,
+  }) {
+    final gold = isDark ? SiyaqColors.accentGold : const Color(0xFFB45309);
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
+        decoration: BoxDecoration(
+          color: active
+              ? SiyaqColors.accentGold.withValues(alpha: isDark ? 0.24 : 0.18)
+              : (isDark
+                  ? Colors.white.withValues(alpha: 0.08)
+                  : Colors.white.withValues(alpha: 0.72)),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: active
+                ? gold.withValues(alpha: 0.75)
+                : (isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : const Color(0xFFE2E8F0)),
+          ),
+        ),
+        child: Column(
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                name,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
+                  color: active
+                      ? gold
+                      : (isDark ? Colors.white70 : const Color(0xFF475569)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                time,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.bold,
+                  color: active
+                      ? (isDark ? const Color(0xFFFDE68A) : const Color(0xFF92400E))
+                      : (isDark ? Colors.white : const Color(0xFF0F172A)),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  done ? '✓ $title' : title,
-                  style: TextStyle(
-                    color: done ? const Color(0xFF94A3B8) : Colors.white,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  time,
-                  style: const TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 9.5,
-                  ),
-                ),
-              ],
-            ),
+    );
+  }
+
+  Widget _widgetPinCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required Color color,
+    required bool isDark,
+    String? badge,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(15),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.05)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(
+            color: color.withValues(alpha: isDark ? 0.42 : 0.3),
           ),
-          Container(
-            width: 26,
-            height: 24,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: SiyaqColors.accentTeal.withValues(alpha: 0.2),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: SiyaqColors.accentTeal.withValues(alpha: 0.6),
+        ),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: isDark ? 0.18 : 0.12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(icon, color: color, size: 20),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: isDark
+                                ? Colors.white
+                                : const Color(0xFF0F172A),
+                          ),
+                        ),
+                      ),
+                      if (badge != null) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: color.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            badge,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.bold,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Text(
-              done ? '✓' : '○',
-              style: TextStyle(
-                color: done ? SiyaqColors.accentTeal : Colors.white70,
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
+            const SizedBox(width: 6),
+            Icon(Icons.add_circle_outline_rounded, color: color, size: 22),
+          ],
+        ),
       ),
     );
   }

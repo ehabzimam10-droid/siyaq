@@ -89,6 +89,25 @@ rules_version = '2';
 //   - createdAt: timestamp | string (required, ISO 8601 <= 64 chars; immutable)
 //   - updatedAt: timestamp | string | null (optional, ISO 8601 <= 64 chars or null)
 //
+// Collection: analytics_devices
+// Document ID: {deviceId} (8..80 chars)
+// Fields (strictly anonymous, privacy-safe app usage analytics; no PII or task contents):
+//   - deviceId: string (required, 8..80 chars, must equal document ID)
+//   - platform: string (required, in ['Android', 'iOS', 'Web', 'Windows', 'macOS', 'Linux', 'Other'])
+//   - appVersion: string (required, 1..32 chars)
+//   - themeMode: string (optional, in ['system', 'light', 'dark'])
+//   - languageCode: string (optional, in ['ar', 'en'])
+//   - calendarType: string (optional, in ['gregorian', 'hijri', 'both'])
+//   - isSignedIn: bool (optional)
+//   - hasWidgets: bool (optional)
+//   - hasSpecialDays: bool (optional)
+//   - weeklyProfilesCount: int (optional, 0..100)
+//   - tasksCount: int (optional, 0..5000)
+//   - activeFeatures: list (optional, <= 20 items)
+//   - openCount: int (optional, 0..1000000)
+//   - firstSeenAt: timestamp | string (optional, ISO 8601 <= 64 chars)
+//   - lastActiveAt: timestamp | string (required, ISO 8601 <= 64 chars)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -216,7 +235,9 @@ service cloud.firestore {
         'manualActiveRoutineId',
         'calendarType',
         'hijriOffsetDays',
-        'hijriAutoAdjust'
+        'hijriAutoAdjust',
+        'reminderOffsetsMinutes',
+        'reducedEffectsMode'
       ];
       return settings is map &&
         !settings.keys().hasAny(forbiddenSecretKeys) &&
@@ -263,7 +284,11 @@ service cloud.firestore {
         (!('hijriOffsetDays' in settings) ||
           (settings.hijriOffsetDays is int && settings.hijriOffsetDays >= -2 && settings.hijriOffsetDays <= 2)) &&
         (!('hijriAutoAdjust' in settings) ||
-          settings.hijriAutoAdjust is bool);
+          settings.hijriAutoAdjust is bool) &&
+        (!('reminderOffsetsMinutes' in settings) ||
+          (settings.reminderOffsetsMinutes is list && settings.reminderOffsetsMinutes.size() <= 10)) &&
+        (!('reducedEffectsMode' in settings) ||
+          settings.reducedEffectsMode is bool);
     }
 
     // Validate tour/onboarding state map
@@ -551,6 +576,54 @@ service cloud.firestore {
           (data.adminReply is string && data.adminReply.size() <= 1500));
     }
 
+    // Validate /analytics_devices/{deviceId} anonymous, privacy-safe usage analytics
+    function isValidAnalyticsDevice(data) {
+      let allowedFields = [
+        'deviceId',
+        'platform',
+        'appVersion',
+        'themeMode',
+        'languageCode',
+        'calendarType',
+        'isSignedIn',
+        'hasWidgets',
+        'hasSpecialDays',
+        'weeklyProfilesCount',
+        'tasksCount',
+        'activeFeatures',
+        'openCount',
+        'firstSeenAt',
+        'lastActiveAt'
+      ];
+      let requiredFields = [
+        'deviceId',
+        'platform',
+        'appVersion',
+        'lastActiveAt'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+        hasRequiredFields(requiredFields) &&
+        data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 80 &&
+        data.platform is string && data.platform in ['Android', 'iOS', 'Web', 'Windows', 'macOS', 'Linux', 'Other'] &&
+        data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+        (!('themeMode' in data) || data.themeMode in ['system', 'light', 'dark']) &&
+        (!('languageCode' in data) || data.languageCode in ['ar', 'en']) &&
+        (!('calendarType' in data) || data.calendarType in ['gregorian', 'hijri', 'both']) &&
+        (!('isSignedIn' in data) || data.isSignedIn is bool) &&
+        (!('hasWidgets' in data) || data.hasWidgets is bool) &&
+        (!('hasSpecialDays' in data) || data.hasSpecialDays is bool) &&
+        (!('weeklyProfilesCount' in data) ||
+          (data.weeklyProfilesCount is int && data.weeklyProfilesCount >= 0 && data.weeklyProfilesCount <= 100)) &&
+        (!('tasksCount' in data) ||
+          (data.tasksCount is int && data.tasksCount >= 0 && data.tasksCount <= 5000)) &&
+        (!('activeFeatures' in data) ||
+          (data.activeFeatures is list && data.activeFeatures.size() <= 20)) &&
+        (!('openCount' in data) ||
+          (data.openCount is int && data.openCount >= 0 && data.openCount <= 1000000)) &&
+        (!('firstSeenAt' in data) || isValidTimestampOrDateString(data.firstSeenAt)) &&
+        isValidTimestampOrDateString(data.lastActiveAt);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -607,6 +680,17 @@ service cloud.firestore {
       allow update: if isAdmin() &&
         isValidFeedbackAdminUpdate(request.resource.data);
       allow delete: if isAdmin();
+    }
+
+    // Top-level anonymous, privacy-safe app usage analytics collection (no PII or task contents)
+    match /analytics_devices/{deviceId} {
+      allow create: if deviceId.size() >= 8 && deviceId.size() <= 80 &&
+        request.resource.data.deviceId == deviceId &&
+        isValidAnalyticsDevice(request.resource.data);
+      allow update: if deviceId.size() >= 8 && deviceId.size() <= 80 &&
+        request.resource.data.deviceId == deviceId &&
+        isValidAnalyticsDevice(request.resource.data);
+      allow read, delete: if isAdmin();
     }
   }
 }

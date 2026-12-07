@@ -298,10 +298,41 @@ class NotificationService {
       }
     }
 
+    final offsets = settings.reminderOffsetsMinutes
+        .where((m) => m >= 1 && m <= 120)
+        .toSet()
+        .toList()
+      ..sort();
+
+    final pendingQueue = <({
+      DateTime when,
+      String title,
+      String body,
+      String? payload,
+      List<AndroidNotificationAction>? actions,
+    })>[];
+
+    void enqueue({
+      required DateTime when,
+      required String title,
+      required String body,
+      String? payload,
+      List<AndroidNotificationAction>? actions,
+    }) {
+      if (!when.isAfter(now.add(const Duration(seconds: 5)))) return;
+      pendingQueue.add((
+        when: when,
+        title: title,
+        body: body,
+        payload: payload,
+        actions: actions,
+      ));
+    }
+
     for (final (dayDate, prayers, tasks) in dayEntries) {
       final dateKey = SpecialDayProfile.dateKey(dayDate);
 
-      // 1. Prayer time reminders
+      // 1. Prayer time reminders (multi-offset + exact Adhan time)
       if (settings.prayerNotificationsEnabled && prayers != null) {
         final slots = [
           ('الفجر', 'Fajr', prayers.fajr),
@@ -314,21 +345,20 @@ class NotificationService {
           final pName = isAr ? arName : enName;
           final timeStr = DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(time);
 
-          if (settings.reminderMinutesBefore > 0) {
-            final preTime =
-                time.subtract(Duration(minutes: settings.reminderMinutesBefore));
-            await scheduleOne(
+          for (final mins in offsets) {
+            final preTime = time.subtract(Duration(minutes: mins));
+            enqueue(
               when: preTime,
               title: isAr
                   ? '🕌 اقتربت صلاة $pName'
                   : '🕌 $pName prayer approaching',
               body: isAr
-                  ? 'باقي ${settings.reminderMinutesBefore} دقيقة على الأذان ($timeStr)'
-                  : '${settings.reminderMinutesBefore} min until Adhan ($timeStr)',
+                  ? 'باقي $mins دقيقة على الأذان ($timeStr)'
+                  : '$mins min until Adhan ($timeStr)',
             );
           }
 
-          await scheduleOne(
+          enqueue(
             when: time,
             title: isAr ? '🕌 حان وقت صلاة $pName' : '🕌 Time for $pName prayer',
             body: isAr
@@ -338,7 +368,7 @@ class NotificationService {
         }
       }
 
-      // 2. User task start, pre-reminder, and interactive end-of-task confirmation
+      // 2. User task pre-reminders (multi-offset), start, and interactive end confirmation
       final userTasks = tasks
           .where((t) =>
               t.taskType != 'free_time' &&
@@ -356,24 +386,23 @@ class NotificationService {
             DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(task.startTime);
 
         if (settings.taskStartNotificationsEnabled) {
-          if (settings.reminderMinutesBefore > 0) {
-            final preTime = task.startTime
-                .subtract(Duration(minutes: settings.reminderMinutesBefore));
+          for (final mins in offsets) {
+            final preTime = task.startTime.subtract(Duration(minutes: mins));
             if (!isInsideSleep(preTime, tasks)) {
-              await scheduleOne(
+              enqueue(
                 when: preTime,
                 title: isAr
                     ? '⏰ تذكير: ${task.title}'
                     : '⏰ Upcoming: ${task.title}',
                 body: isAr
-                    ? 'تبدأ بعد ${settings.reminderMinutesBefore} دقيقة ($startStr)'
-                    : 'Starts in ${settings.reminderMinutesBefore} min ($startStr)',
+                    ? 'تبدأ بعد $mins دقيقة ($startStr)'
+                    : 'Starts in $mins min ($startStr)',
               );
             }
           }
 
           if (!isInsideSleep(task.startTime, tasks)) {
-            await scheduleOne(
+            enqueue(
               when: task.startTime,
               title: isAr ? '▶️ وقت مهمة: ${task.title}' : '▶️ Start: ${task.title}',
               body: isAr
@@ -385,7 +414,7 @@ class NotificationService {
 
         if (settings.taskEndConfirmationEnabled &&
             !isInsideSleep(task.endTime, tasks)) {
-          await scheduleOne(
+          enqueue(
             when: task.endTime,
             title: isAr
                 ? '✅ هل أنهيت «${task.title}»؟'
@@ -415,6 +444,18 @@ class NotificationService {
           );
         }
       }
+    }
+
+    // Sort chronologically so the nearest upcoming alerts always fit Android's alarm budget
+    pendingQueue.sort((a, b) => a.when.compareTo(b.when));
+    for (final item in pendingQueue.take(55)) {
+      await scheduleOne(
+        when: item.when,
+        title: item.title,
+        body: item.body,
+        payload: item.payload,
+        actions: item.actions,
+      );
     }
 
     return scheduledCount;

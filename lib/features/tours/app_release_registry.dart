@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.2.0';
+  static const String currentVersion = '2.3.0';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -273,6 +273,24 @@ class AppReleaseRegistry {
         'Interactive end-of-task confirmation alerts with Done ✓ and Not done ✕ buttons directly from the notification shade.',
         'Pick any custom notification tone from your device audio files or system sounds with instant preview & test notification.',
         'Interactive Android Home Screen Widgets (Today Tasks 4x2 & Compact 2x2) to view next prayer and check off tasks in 1 tap.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.3.0',
+      buildNumber: 12,
+      titleAr: 'ودجتات زجاجية نهارية وليلية، 3 أشكال جديدة، تنبيهات مسبقة متعددة، وتسريع الأداء',
+      titleEn: 'Glassy Day/Night Widgets, 3 New Styles, Multi Pre-Reminders & Performance Boost',
+      bulletsAr: [
+        'تطوير تصميم ودجت الشاشة الرئيسية بطابع زجاجي أنيق يتكيف تلقائياً مع الوضع الفاتح والداكن لنظام هاتفك.',
+        'إضافة 3 خيارات ودجت جديدة: ودجت مواقيت الصلاة الخمس فقط، ودجت إنجاز اليوم والإحصاءات، وودجت الأجندة اليومية الكاملة (ليصبح المجموع 5 ودجتات).',
+        'إمكانية اختيار أكثر من موعد تنبيه مسبق قبل الصلاة أو المهمة في آنٍ واحد (مثل 5 دقائق و10 دقائق)، مع إضافة أي وقت مخصص تختاره (مثل 7 دقائق).',
+        'تحسين كبير وسلاسة أعلى في سرعة التطبيق وتقليل استهلاك الذاكرة خصوصاً على الأجهزة المتوسطة والأجهزة اللوحية، مع إضافة «الوضع الخفيف» في الإعدادات العامة.',
+      ],
+      bulletsEn: [
+        'Redesigned Android Home Screen Widgets with a frosted glass look that automatically adapts to your system Light & Dark Mode.',
+        'Added 3 new Home Screen Widget styles: Prayer Times Only (all 5 prayers), Today Progress & Stats, and Full Daily Agenda (5 widgets total).',
+        'Select multiple pre-reminder lead times simultaneously (e.g. 5 min and 10 min) plus add any custom duration (e.g. 7 min).',
+        'Major performance & smoothness improvements for tablets and older devices, plus a new Light Performance Mode toggle in General Settings.',
       ],
     ),
   ];

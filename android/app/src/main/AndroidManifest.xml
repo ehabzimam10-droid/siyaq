@@ -70,13 +70,52 @@
         <receiver
             android:name=".MeeqafCompactWidgetProvider"
             android:exported="true"
-            android:label="ميقاف المصغّر">
+            android:label="ميقاف: المهمة الحالية">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/meeqaf_compact_widget_info" />
+        </receiver>
+
+        <!-- Meeqaf Home Screen Widget 3: Prayer Times Only (4x1) -->
+        <receiver
+            android:name=".MeeqafPrayersWidgetProvider"
+            android:exported="true"
+            android:label="ميقاف: مواقيت الصلاة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meeqaf_prayers_widget_info" />
+        </receiver>
+
+        <!-- Meeqaf Home Screen Widget 4: Today Progress & Stats (2x2) -->
+        <receiver
+            android:name=".MeeqafProgressWidgetProvider"
+            android:exported="true"
+            android:label="ميقاف: إنجاز اليوم">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meeqaf_progress_widget_info" />
+        </receiver>
+
+        <!-- Meeqaf Home Screen Widget 5: Full Daily Agenda (4x3) -->
+        <receiver
+            android:name=".MeeqafAgendaWidgetProvider"
+            android:exported="true"
+            android:label="ميقاف: الأجندة الكاملة">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/meeqaf_agenda_widget_info" />
         </receiver>
 
         <provider

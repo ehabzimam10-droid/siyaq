@@ -762,6 +762,37 @@ class GeneralSettingsScreen extends ConsumerWidget {
               ),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
+                value: settings.reducedEffectsMode,
+                activeTrackColor: SiyaqColors.accentTeal,
+                title: Text(
+                  context.isArabic
+                      ? 'الوضع الخفيف (تسريع الأداء للأجهزة الضعيفة)'
+                      : 'Lightweight Mode (Faster on Older Devices)',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14.5,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+                subtitle: Text(
+                  context.isArabic
+                      ? 'يقلل التأثيرات الثقيلة والضبابية المتحركة لتجربة أسرع وأسلس'
+                      : 'Reduces heavy blur and background animation for smoother 60fps',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                  ),
+                ),
+                onChanged: (val) => ref
+                    .read(settingsProvider.notifier)
+                    .setReducedEffectsMode(val),
+              ),
+              Divider(
+                height: 22,
+                color: isDark ? Colors.white12 : const Color(0xFFE2E8F0),
+              ),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
                 value: settings.confirmDeleteTasks,
                 activeTrackColor: SiyaqColors.accentGold,
                 title: Text(

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/models/prayer_times.dart';
 import '../../../core/models/task_item.dart';
+import '../../../core/services/app_analytics_service.dart';
 import '../../../core/services/app_update_service.dart';
 import '../../../core/services/meeqaf_native_bridge.dart';
 import '../../../core/services/notification_service.dart';
@@ -65,6 +66,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       await AppUpdateService.checkForUpdate(context);
       if (!mounted) return;
       final settings = ref.read(settingsProvider);
+      final scheduleState = ref.read(scheduleProvider);
+      AppAnalyticsService.recordAppSession(
+        settings: settings,
+        tasksCount: scheduleState.allTasks.length,
+        weeklyProfilesCount: scheduleState.weeklyProfiles.length,
+        hasSpecialDays: scheduleState.specialDays.isNotEmpty,
+      );
       await TourController.checkStartupExperiences(
         context,
         getCurrentTab: () => _currentIndex,
@@ -138,6 +146,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   // فتح ورقة إضافة المهمة
   void _openTaskSheet(BuildContext context, DateTime date) {
+    AppAnalyticsService.trackFeatureUsed('add_task');
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -186,6 +195,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     setState(() {
       _currentIndex = index;
     });
+    const screenNames = ['dashboard', 'calendar', 'ai_assistant', 'settings'];
+    if (index >= 0 && index < screenNames.length) {
+      AppAnalyticsService.logScreenView(screenNames[index]);
+      if (index == 1) {
+        AppAnalyticsService.trackFeatureUsed('weekly_timeline');
+      } else if (index == 2) {
+        AppAnalyticsService.trackFeatureUsed('ai_assistant');
+      }
+    }
     SharedPreferences.getInstance().then((prefs) {
       prefs.setInt('meeqaf_active_tab_index', index);
     });

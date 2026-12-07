@@ -18,6 +18,7 @@
 - **Google Account:** `ehab.zimam1@gmail.com` (`AGY_ACCOUNT=ehab.zimam1@gmail.com`)
 - **Google Drive Folder (`Meeqaf`):** `1dySPNUZ7ttsTFSnoaibGOGEiX73XG8Q1`
 - **Living Feedback Google Doc (`Meeqaf Feedback Log`):** `1a8ZsYN_e62oz_qStcbM3hEKEcSZ2_8MGj1mzsUDpTfM`
+- **Living Analytics Google Doc (`Meeqaf Analytics Log`):** `1pK-JX5qUDa8iOtk76bVmlHPhX6rdNgF5J5y8YJRAsbQ`
 - **Gmail Label:** `Meeqaf-Feedback`
 - **Status Tags (Arabic, used by Gemini & Antigravity):** `[جديد]`, `[قيد العمل]`, `[تم الحل ✅]`, `[مغلق]`
 - **Smart Solved-Status Protocol:** Whenever fixing a bug, implementing a requested feature, or addressing feedback tracked in `Meeqaf Feedback Log` (by `#MQ-...` ID or title), ALWAYS:

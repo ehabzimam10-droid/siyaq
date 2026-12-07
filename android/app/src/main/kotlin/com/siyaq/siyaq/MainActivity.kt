@@ -191,10 +191,12 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val appWidgetManager = AppWidgetManager.getInstance(this)
         if (!appWidgetManager.isRequestPinAppWidgetSupported) return false
-        val providerClass = if (widgetType == "compact") {
-            MeeqafCompactWidgetProvider::class.java
-        } else {
-            MeeqafTasksWidgetProvider::class.java
+        val providerClass = when (widgetType) {
+            "compact" -> MeeqafCompactWidgetProvider::class.java
+            "prayers" -> MeeqafPrayersWidgetProvider::class.java
+            "progress" -> MeeqafProgressWidgetProvider::class.java
+            "agenda" -> MeeqafAgendaWidgetProvider::class.java
+            else -> MeeqafTasksWidgetProvider::class.java
         }
         val provider = ComponentName(this, providerClass)
         return appWidgetManager.requestPinAppWidget(provider, null, null)

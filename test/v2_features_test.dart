@@ -50,7 +50,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1', '2.2.0']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1', '2.2.0', '2.3.0']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -996,6 +996,24 @@ void main() {
       expect(saved, isNotNull);
       expect(saved, contains('مراجعة الخطة'));
       expect(saved, contains('2026-05-10'));
+      expect(saved, contains('"prayers"'));
+      expect(saved, contains('الفجر'));
+      expect(saved, contains('"overdueCount"'));
+    });
+
+    test('v2.3.0 Settings supports multiple + custom pre-reminder offsets & reducedEffectsMode sync', () {
+      final settings = SiyaqSettings(
+        geminiApiKey: '',
+        openaiApiKey: '',
+        prayerConfigs: const {},
+        reminderMinutesBefore: 15,
+        reminderOffsetsMinutes: const [5, 7, 15],
+        reducedEffectsMode: true,
+      );
+      final sync = settings.toSyncMap();
+      expect(sync['reminderOffsetsMinutes'], equals([5, 7, 15]));
+      expect(sync['reducedEffectsMode'], isTrue);
+      expect(sync['reminderMinutesBefore'], equals(15));
     });
 
     testWidgets('NotificationsSettingsScreen renders cleanly on 390px mobile without overflow', (WidgetTester tester) async {
@@ -1036,11 +1054,11 @@ void main() {
       expect(find.text('صوت التنبيهات والنغمة المخصصة'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.text('ودجت الشاشة الرئيسية التفاعلي'),
+        find.text('ودجت مواقيت الصلاة فقط (4×1)'),
         300,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('ودجت الشاشة الرئيسية التفاعلي'), findsOneWidget);
+      expect(find.text('ودجت مواقيت الصلاة فقط (4×1)'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

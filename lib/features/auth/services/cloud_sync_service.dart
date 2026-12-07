@@ -605,8 +605,10 @@ class CloudSyncController extends Notifier<SyncStatus> {
               prev.taskStartNotificationsEnabled != next.taskStartNotificationsEnabled ||
               prev.taskEndConfirmationEnabled != next.taskEndConfirmationEnabled ||
               prev.reminderMinutesBefore != next.reminderMinutesBefore ||
+              !listEquals(prev.reminderOffsetsMinutes, next.reminderOffsetsMinutes) ||
               prev.respectSleepQuietHours != next.respectSleepQuietHours ||
               prev.notificationSoundMode != next.notificationSoundMode ||
+              prev.reducedEffectsMode != next.reducedEffectsMode ||
               !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
         _scheduleAutoPush();

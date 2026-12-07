@@ -7,6 +7,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'core/services/firebase_bootstrap.dart';
 import 'core/theme/theme.dart';
+import 'core/widgets/fluid_background.dart';
 import 'features/auth/services/cloud_sync_service.dart';
 import 'features/home/screens/home_screen.dart';
 import 'features/settings/providers/settings_provider.dart';
@@ -39,6 +40,7 @@ class SiyaqApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider);
+    PerformanceModeScope.reducedEffects = settings.reducedEffectsMode;
     // Keep auto-sync controller active across app lifecycle
     ref.watch(cloudSyncProvider);
 

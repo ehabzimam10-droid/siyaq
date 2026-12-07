@@ -27,9 +27,11 @@ class SiyaqSettings {
   final bool prayerNotificationsEnabled;
   final bool taskStartNotificationsEnabled;
   final bool taskEndConfirmationEnabled;
-  final int reminderMinutesBefore; // 0, 5, 10, 15, 30
+  final int reminderMinutesBefore; // Legacy single offset (synced for backwards compat)
+  final List<int> reminderOffsetsMinutes; // Multi-reminders e.g. [5, 10, 7]
   final bool respectSleepQuietHours;
   final String notificationSoundMode; // 'default' | 'silent' | 'custom'
+  final bool reducedEffectsMode; // Lightweight glass mode for older/weaker devices
   // Device-local only (never synced to cloud)
   final String? customSoundUri;
   final String? customSoundName;
@@ -57,8 +59,10 @@ class SiyaqSettings {
     this.taskStartNotificationsEnabled = true,
     this.taskEndConfirmationEnabled = true,
     this.reminderMinutesBefore = 10,
+    this.reminderOffsetsMinutes = const [10],
     this.respectSleepQuietHours = true,
     this.notificationSoundMode = 'default',
+    this.reducedEffectsMode = false,
     this.customSoundUri,
     this.customSoundName,
   });
@@ -129,8 +133,10 @@ class SiyaqSettings {
     bool? taskStartNotificationsEnabled,
     bool? taskEndConfirmationEnabled,
     int? reminderMinutesBefore,
+    List<int>? reminderOffsetsMinutes,
     bool? respectSleepQuietHours,
     String? notificationSoundMode,
+    bool? reducedEffectsMode,
     String? customSoundUri,
     String? customSoundName,
     bool clearCustomSound = false,
@@ -164,10 +170,13 @@ class SiyaqSettings {
           taskEndConfirmationEnabled ?? this.taskEndConfirmationEnabled,
       reminderMinutesBefore:
           reminderMinutesBefore ?? this.reminderMinutesBefore,
+      reminderOffsetsMinutes:
+          reminderOffsetsMinutes ?? this.reminderOffsetsMinutes,
       respectSleepQuietHours:
           respectSleepQuietHours ?? this.respectSleepQuietHours,
       notificationSoundMode:
           notificationSoundMode ?? this.notificationSoundMode,
+      reducedEffectsMode: reducedEffectsMode ?? this.reducedEffectsMode,
       customSoundUri:
           clearCustomSound ? null : (customSoundUri ?? this.customSoundUri),
       customSoundName:
@@ -202,8 +211,13 @@ class SiyaqSettings {
       'taskStartNotificationsEnabled': taskStartNotificationsEnabled,
       'taskEndConfirmationEnabled': taskEndConfirmationEnabled,
       'reminderMinutesBefore': reminderMinutesBefore.clamp(0, 60),
+      'reminderOffsetsMinutes': reminderOffsetsMinutes
+          .where((m) => m >= 1 && m <= 120)
+          .take(10)
+          .toList(),
       'respectSleepQuietHours': respectSleepQuietHours,
       'notificationSoundMode': notificationSoundMode,
+      'reducedEffectsMode': reducedEffectsMode,
     };
   }
 }
@@ -231,8 +245,10 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _taskStartNotifKey = 'setting_task_start_notif_enabled';
   static const String _taskEndConfirmNotifKey = 'setting_task_end_confirm_enabled';
   static const String _reminderMinutesKey = 'setting_reminder_minutes_before';
+  static const String _reminderOffsetsKey = 'setting_reminder_offsets_minutes';
   static const String _respectSleepQuietKey = 'setting_respect_sleep_quiet';
   static const String _notifSoundModeKey = 'setting_notif_sound_mode';
+  static const String _reducedEffectsKey = 'setting_reduced_effects_mode';
   static const String _customSoundUriKey = 'setting_custom_sound_uri';
   static const String _customSoundNameKey = 'setting_custom_sound_name';
 
@@ -314,6 +330,21 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       } catch (_) {}
     }
 
+    final legacyReminder = (prefs.getInt(_reminderMinutesKey) ?? 10).clamp(0, 60);
+    List<int> loadedOffsets = legacyReminder > 0 ? [legacyReminder] : const [];
+    final rawOffsets = prefs.getString(_reminderOffsetsKey);
+    if (rawOffsets != null && rawOffsets.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawOffsets) as List<dynamic>;
+        loadedOffsets = decoded
+            .map((e) => int.tryParse('$e') ?? 0)
+            .where((m) => m >= 1 && m <= 120)
+            .toSet()
+            .toList()
+          ..sort();
+      } catch (_) {}
+    }
+
     state = SiyaqSettings(
       geminiApiKey: geminiK,
       openaiApiKey: openaiK,
@@ -336,9 +367,11 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       prayerNotificationsEnabled: prefs.getBool(_prayerNotifEnabledKey) ?? true,
       taskStartNotificationsEnabled: prefs.getBool(_taskStartNotifKey) ?? true,
       taskEndConfirmationEnabled: prefs.getBool(_taskEndConfirmNotifKey) ?? true,
-      reminderMinutesBefore: (prefs.getInt(_reminderMinutesKey) ?? 10).clamp(0, 60),
+      reminderMinutesBefore: legacyReminder,
+      reminderOffsetsMinutes: loadedOffsets,
       respectSleepQuietHours: prefs.getBool(_respectSleepQuietKey) ?? true,
       notificationSoundMode: prefs.getString(_notifSoundModeKey) ?? 'default',
+      reducedEffectsMode: prefs.getBool(_reducedEffectsKey) ?? false,
       customSoundUri: prefs.getString(_customSoundUriKey),
       customSoundName: prefs.getString(_customSoundNameKey),
     );
@@ -500,9 +533,51 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
 
   Future<void> setReminderMinutesBefore(int minutes) async {
     final clamped = minutes.clamp(0, 60);
+    final offsets = clamped > 0 ? [clamped] : <int>[];
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_reminderMinutesKey, clamped);
-    state = state.copyWith(reminderMinutesBefore: clamped);
+    await prefs.setString(_reminderOffsetsKey, jsonEncode(offsets));
+    state = state.copyWith(
+      reminderMinutesBefore: clamped,
+      reminderOffsetsMinutes: offsets,
+    );
+  }
+
+  Future<void> setReminderOffsetsMinutes(List<int> offsets) async {
+    final clean = offsets
+        .where((m) => m >= 1 && m <= 120)
+        .toSet()
+        .toList()
+      ..sort();
+    final capped = clean.take(10).toList();
+    final primary = capped.isEmpty ? 0 : capped.first.clamp(0, 60);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_reminderOffsetsKey, jsonEncode(capped));
+    await prefs.setInt(_reminderMinutesKey, primary);
+    state = state.copyWith(
+      reminderOffsetsMinutes: capped,
+      reminderMinutesBefore: primary,
+    );
+  }
+
+  Future<void> toggleReminderOffset(int minutes) async {
+    if (minutes <= 0) {
+      await setReminderOffsetsMinutes(const []);
+      return;
+    }
+    final next = Set<int>.from(state.reminderOffsetsMinutes);
+    if (next.contains(minutes)) {
+      next.remove(minutes);
+    } else if (next.length < 10) {
+      next.add(minutes);
+    }
+    await setReminderOffsetsMinutes(next.toList());
+  }
+
+  Future<void> setReducedEffectsMode(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_reducedEffectsKey, enabled);
+    state = state.copyWith(reducedEffectsMode: enabled);
   }
 
   Future<void> setRespectSleepQuietHours(bool enabled) async {
@@ -653,6 +728,19 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     final nextReminderMins = map['reminderMinutesBefore'] is int
         ? (map['reminderMinutesBefore'] as int).clamp(0, 60)
         : state.reminderMinutesBefore;
+    List<int> nextReminderOffsets = state.reminderOffsetsMinutes;
+    if (map['reminderOffsetsMinutes'] is List) {
+      nextReminderOffsets = (map['reminderOffsetsMinutes'] as List)
+          .map((e) => int.tryParse('$e') ?? 0)
+          .where((m) => m >= 1 && m <= 120)
+          .toSet()
+          .take(10)
+          .toList()
+        ..sort();
+    }
+    final nextReducedEffects = map['reducedEffectsMode'] is bool
+        ? map['reducedEffectsMode'] as bool
+        : state.reducedEffectsMode;
     final nextRespectSleep = map['respectSleepQuietHours'] is bool
         ? map['respectSleepQuietHours'] as bool
         : state.respectSleepQuietHours;
@@ -669,8 +757,10 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.setBool(_taskStartNotifKey, nextTaskStartNotif);
     await prefs.setBool(_taskEndConfirmNotifKey, nextTaskEndConfirm);
     await prefs.setInt(_reminderMinutesKey, nextReminderMins);
+    await prefs.setString(_reminderOffsetsKey, jsonEncode(nextReminderOffsets));
     await prefs.setBool(_respectSleepQuietKey, nextRespectSleep);
     await prefs.setString(_notifSoundModeKey, nextSoundMode);
+    await prefs.setBool(_reducedEffectsKey, nextReducedEffects);
 
     state = state.copyWith(
       prayerConfigs: nextConfigs,
@@ -692,8 +782,10 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       taskStartNotificationsEnabled: nextTaskStartNotif,
       taskEndConfirmationEnabled: nextTaskEndConfirm,
       reminderMinutesBefore: nextReminderMins,
+      reminderOffsetsMinutes: nextReminderOffsets,
       respectSleepQuietHours: nextRespectSleep,
       notificationSoundMode: nextSoundMode,
+      reducedEffectsMode: nextReducedEffects,
     );
   }
 
@@ -720,8 +812,10 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_taskStartNotifKey);
     await prefs.remove(_taskEndConfirmNotifKey);
     await prefs.remove(_reminderMinutesKey);
+    await prefs.remove(_reminderOffsetsKey);
     await prefs.remove(_respectSleepQuietKey);
     await prefs.remove(_notifSoundModeKey);
+    await prefs.remove(_reducedEffectsKey);
     await prefs.remove(_customSoundUriKey);
     await prefs.remove(_customSoundNameKey);
 

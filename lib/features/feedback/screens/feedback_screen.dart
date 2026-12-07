@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/services/app_analytics_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/floating_app_bar.dart';
@@ -33,26 +34,31 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
   bool _loadingMyReports = false;
   List<FeedbackReport> _myReports = const [];
 
-  // Admin inbox state (only active for creator account)
+  // Admin inbox & analytics state (only active for creator account)
   bool _isAdmin = false;
   TabController? _tabController;
   bool _loadingAdmin = false;
   bool _summarizingAdmin = false;
   List<FeedbackReport> _allReports = const [];
   String _adminFilter = 'all';
+  bool _loadingAnalytics = false;
+  CreatorAnalyticsSummary? _analytics;
 
   @override
   void initState() {
     super.initState();
     _isAdmin = FeedbackService.isCurrentUserAdmin();
     if (_isAdmin) {
-      _tabController = TabController(length: 2, vsync: this);
+      _tabController = TabController(length: 3, vsync: this);
     }
     final user = AuthService.currentUser;
     if (user?.email != null) {
       _emailController.text = user!.email!;
     }
     _loadReports();
+    if (_isAdmin) {
+      _loadAnalytics();
+    }
   }
 
   @override
@@ -86,6 +92,18 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
       } finally {
         if (mounted) setState(() => _loadingAdmin = false);
       }
+    }
+  }
+
+  Future<void> _loadAnalytics() async {
+    if (!_isAdmin) return;
+    if (mounted) setState(() => _loadingAnalytics = true);
+    try {
+      final summary = await AppAnalyticsService.fetchCreatorAnalyticsSummary();
+      if (mounted) setState(() => _analytics = summary);
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loadingAnalytics = false);
     }
   }
 
@@ -338,14 +356,15 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
                                 : const Color(0xFF64748B),
                             tabs: [
                               Tab(
-                                text: isAr
-                                    ? 'إرسال بلاغ / اقتراح'
-                                    : 'Submit Feedback',
+                                text: isAr ? 'إرسال بلاغ' : 'Feedback',
                               ),
                               Tab(
                                 text: isAr
-                                    ? 'صندوق المطور${newCount > 0 ? ' ($newCount)' : ''}'
-                                    : 'Creator Inbox${newCount > 0 ? ' ($newCount)' : ''}',
+                                    ? 'البلاغات${newCount > 0 ? ' ($newCount)' : ''}'
+                                    : 'Inbox${newCount > 0 ? ' ($newCount)' : ''}',
+                              ),
+                              Tab(
+                                text: isAr ? 'إحصائيات ميقاف' : 'Analytics',
                               ),
                             ],
                           ),
@@ -356,6 +375,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
                             children: [
                               _buildSubmitTab(isDark, isAr),
                               _buildAdminInboxTab(isDark, isAr),
+                              _buildAdminAnalyticsTab(isDark, isAr),
                             ],
                           ),
                         ),
@@ -1011,6 +1031,376 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildAdminAnalyticsTab(bool isDark, bool isAr) {
+    final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
+    final teal = isDark ? SiyaqColors.accentTeal : const Color(0xFF0D9488);
+    final summary = _analytics;
+
+    return RefreshIndicator(
+      onRefresh: _loadAnalytics,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+        children: [
+          SolariumGlassContainer(
+            padding: const EdgeInsets.all(14),
+            borderRadius: 20,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.insights_rounded, color: teal, size: 22),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isAr ? 'لوحة إحصائيات ميقاف' : 'Meeqaf Analytics',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                          color: isDark ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _loadingAnalytics ? null : _loadAnalytics,
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                      tooltip: isAr ? 'تحديث' : 'Refresh',
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isAr
+                      ? 'إحصائيات مجهولة الهوية ومباشرة لحجم الاستخدام والميزات الأكثر طلباً وتحميلات التطبيق.'
+                      : 'Live privacy-safe usage metrics, top features & APK download counts.',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: isDark ? Colors.white60 : const Color(0xFF64748B),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor:
+                        isDark ? const Color(0xFF0F172A) : Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  onPressed: summary == null
+                      ? null
+                      : () async {
+                          final digest =
+                              AppAnalyticsService.buildWeeklyAnalyticsDigest(
+                            summary,
+                          );
+                          await Clipboard.setData(ClipboardData(text: digest));
+                          if (!mounted) return;
+                          SiyaqToast.show(
+                            context,
+                            isAr
+                                ? 'تم نسخ ملخص الإحصائيات — جاهز للصق في Drive أو لجيمناي ✨'
+                                : 'Analytics digest copied to clipboard ✨',
+                            type: SiyaqToastType.success,
+                          );
+                        },
+                  icon: const Icon(Icons.copy_all_rounded, size: 18),
+                  label: Text(
+                    isAr
+                        ? 'نسخ تقرير الإحصائيات الأسبوعي (لـ Drive / جيمناي)'
+                        : 'Copy Weekly Analytics Digest',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_loadingAnalytics && summary == null)
+            const Padding(
+              padding: EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (summary == null)
+            SolariumGlassContainer(
+              padding: const EdgeInsets.all(20),
+              child: Center(
+                child: Text(
+                  isAr ? 'اسحب للأسفل لتحميل الإحصائيات' : 'Pull down to load stats',
+                ),
+              ),
+            )
+          else ...[
+            // Top KPI Cards (2-column wrap)
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.55,
+              children: [
+                _metricCard(
+                  label: isAr ? 'إجمالي الأجهزة' : 'Total Devices',
+                  value: '${summary.totalDevices}',
+                  sub: isAr
+                      ? 'بحساب: ${summary.signedInDevices} · ضيف: ${summary.guestDevices}'
+                      : 'Auth: ${summary.signedInDevices} · Guest: ${summary.guestDevices}',
+                  color: teal,
+                  isDark: isDark,
+                ),
+                _metricCard(
+                  label: isAr ? 'النشطون اليوم / 7 أيام' : 'Active 24h / 7d',
+                  value: '${summary.activeToday} / ${summary.active7Days}',
+                  sub: isAr
+                      ? 'خلال 30 يوماً: ${summary.active30Days}'
+                      : '30 days: ${summary.active30Days}',
+                  color: accent,
+                  isDark: isDark,
+                ),
+                _metricCard(
+                  label: isAr ? 'تحميلات الأندرويد' : 'APK Downloads',
+                  value: '${summary.totalApkDownloads}',
+                  sub: isAr ? 'إجمالي جميع الإصدارات' : 'Across all releases',
+                  color: const Color(0xFF0EA5E9),
+                  isDark: isDark,
+                ),
+                _metricCard(
+                  label: isAr ? 'إجمالي مرات الفتح' : 'Total App Opens',
+                  value: '${summary.totalOpens}',
+                  sub: isAr
+                      ? 'متوسط المهام: ${summary.avgTasksPerDevice.toStringAsFixed(1)}'
+                      : 'Avg tasks: ${summary.avgTasksPerDevice.toStringAsFixed(1)}',
+                  color: const Color(0xFF8B5CF6),
+                  isDark: isDark,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+
+            // Feature Usage Ranking
+            _breakdownSection(
+              title: isAr ? '🔥 أكثر الميزات استخداماً' : '🔥 Most Used Features',
+              entries: summary.featureUsage.entries.map((e) => MapEntry(
+                    AppAnalyticsService.featureLabel(e.key, isArabic: isAr),
+                    e.value,
+                  )),
+              total: summary.totalDevices.clamp(1, 1000000),
+              color: accent,
+              isDark: isDark,
+              emptyText: isAr
+                  ? 'ستظهر بيانات الميزات تلقائياً مع استخدام الإصدار الجديد'
+                  : 'Feature data will populate as users open the new build',
+            ),
+            const SizedBox(height: 12),
+
+            // Platforms & Versions
+            _breakdownSection(
+              title: isAr ? '📱 المنصات' : '📱 Platforms',
+              entries: summary.platforms.entries,
+              total: summary.totalDevices.clamp(1, 1000000),
+              color: teal,
+              isDark: isDark,
+              emptyText: isAr ? 'لا توجد بيانات بعد' : 'No data yet',
+            ),
+            const SizedBox(height: 12),
+            _breakdownSection(
+              title: isAr ? '🚀 توزيع الإصدارات' : '🚀 App Versions',
+              entries: summary.versions.entries
+                  .map((e) => MapEntry('v${e.key}', e.value)),
+              total: summary.totalDevices.clamp(1, 1000000),
+              color: const Color(0xFF0EA5E9),
+              isDark: isDark,
+              emptyText: isAr ? 'لا توجد بيانات بعد' : 'No data yet',
+            ),
+            const SizedBox(height: 12),
+            _breakdownSection(
+              title: isAr ? '🎨 تفضيلات المظهر واللغة والتقويم' : '🎨 Preferences',
+              entries: [
+                ...summary.themes.entries.map((e) => MapEntry(
+                      isAr ? 'مظهر: ${e.key}' : 'Theme: ${e.key}',
+                      e.value,
+                    )),
+                ...summary.languages.entries.map((e) => MapEntry(
+                      isAr ? 'لغة: ${e.key}' : 'Lang: ${e.key}',
+                      e.value,
+                    )),
+                ...summary.calendars.entries.map((e) => MapEntry(
+                      isAr ? 'تقويم: ${e.key}' : 'Cal: ${e.key}',
+                      e.value,
+                    )),
+                MapEntry(
+                  isAr ? 'يستخدمون الأيام الخاصة' : 'Use Special Days',
+                  summary.devicesWithSpecialDays,
+                ),
+                MapEntry(
+                  isAr ? 'يستخدمون الودجت' : 'Use Home Widgets',
+                  summary.devicesWithWidgets,
+                ),
+              ],
+              total: summary.totalDevices.clamp(1, 1000000),
+              color: const Color(0xFF8B5CF6),
+              isDark: isDark,
+              emptyText: isAr ? 'لا توجد بيانات بعد' : 'No data yet',
+            ),
+            if (summary.releaseDownloads.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _breakdownSection(
+                title: isAr ? '⬇️ تحميلات كل إصدار' : '⬇️ Downloads per Release',
+                entries: summary.releaseDownloads.entries.take(8),
+                total: summary.totalApkDownloads.clamp(1, 1000000),
+                color: accent,
+                isDark: isDark,
+                emptyText: '',
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _metricCard({
+    required String label,
+    required String value,
+    required String sub,
+    required Color color,
+    required bool isDark,
+  }) {
+    return SolariumGlassContainer(
+      padding: const EdgeInsets.all(12),
+      borderRadius: 18,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: isDark ? Colors.white70 : const Color(0xFF475569),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            sub,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              color: isDark ? Colors.white54 : const Color(0xFF64748B),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _breakdownSection({
+    required String title,
+    required Iterable<MapEntry<String, int>> entries,
+    required int total,
+    required Color color,
+    required bool isDark,
+    required String emptyText,
+  }) {
+    final sorted = entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return SolariumGlassContainer(
+      padding: const EdgeInsets.all(14),
+      borderRadius: 20,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (sorted.isEmpty)
+            Text(
+              emptyText,
+              style: TextStyle(
+                fontSize: 12,
+                color: isDark ? Colors.white54 : const Color(0xFF64748B),
+              ),
+            )
+          else
+            ...sorted.map((e) {
+              final ratio = (e.value / total).clamp(0.0, 1.0);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            e.key,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: isDark
+                                  ? Colors.white
+                                  : const Color(0xFF0F172A),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${e.value}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: color,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: ratio,
+                        minHeight: 6,
+                        backgroundColor: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xFFE2E8F0),
+                        valueColor: AlwaysStoppedAnimation<Color>(color),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
       ),
     );
   }

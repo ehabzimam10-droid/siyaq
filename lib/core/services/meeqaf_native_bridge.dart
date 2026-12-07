@@ -136,8 +136,14 @@ class MeeqafNativeBridge {
           .toList();
 
       int completedCount = 0;
+      int overdueCount = 0;
       for (final t in realTasks) {
-        if (statusResolver(t, today) == 'completed') completedCount++;
+        final st = statusResolver(t, today);
+        if (st == 'completed') {
+          completedCount++;
+        } else if (st == 'pending' && t.endTime.isBefore(now)) {
+          overdueCount++;
+        }
       }
 
       // Prioritize: active/overdue pending tasks first, then upcoming pending, then completed
@@ -162,7 +168,7 @@ class MeeqafNativeBridge {
           return cmp != 0 ? cmp : a.startTime.compareTo(b.startTime);
         });
 
-      final widgetTasks = sorted.take(4).map((t) {
+      final widgetTasks = sorted.take(6).map((t) {
         final status = statusResolver(t, today);
         final completionKey = (t.originalTaskId ?? t.id)
             .replaceFirst(RegExp(r'_p[12]$'), '');
@@ -177,13 +183,34 @@ class MeeqafNativeBridge {
         };
       }).toList();
 
+      final rawNextName = (nextPrayer['name'] ?? '').toString();
+      final prayerEntries = [
+        ('Fajr', prayers.fajr),
+        ('Dhuhr', prayers.dhuhr),
+        ('Asr', prayers.asr),
+        ('Maghrib', prayers.maghrib),
+        ('Isha', prayers.isha),
+      ].map((entry) {
+        final key = entry.$1;
+        final dt = entry.$2;
+        final localized = _localizePrayer(key, isArabic: isArabic);
+        return {
+          'key': key,
+          'name': localized,
+          'time': DateFormat('h:mm', 'en').format(dt),
+          'isNext': rawNextName == key || nextPrayerName == localized,
+        };
+      }).toList();
+
       final payload = {
         'dateKey': dateKey,
         'dateLabel': dateLabel,
         'isArabic': isArabic,
         'nextPrayerName': nextPrayerName,
         'nextPrayerTime': nextPrayerTimeStr,
+        'prayers': prayerEntries,
         'completedCount': completedCount,
+        'overdueCount': overdueCount,
         'totalCount': realTasks.length,
         'tasks': widgetTasks,
         'updatedAt': now.toIso8601String(),
