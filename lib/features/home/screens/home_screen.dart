@@ -1,14 +1,19 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/models/prayer_times.dart';
+import '../../../core/models/task_item.dart';
+import '../../../core/services/app_update_service.dart';
+import '../../../core/services/meeqaf_native_bridge.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../core/widgets/floating_app_bar.dart';
 import '../../../core/widgets/floating_bottom_bar.dart';
 import '../../../core/widgets/fluid_background.dart';
 import '../../../core/widgets/fluid_theme_transition.dart';
 import '../../../core/widgets/liquid_orb_fab.dart';
-import '../../../core/services/app_update_service.dart';
 import '../../auth/services/cloud_sync_service.dart';
 import '../../dashboard/screens/dashboard_screen.dart';
 import '../../calendar/screens/calendar_screen.dart';
@@ -28,20 +33,34 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends ConsumerState<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen>
+    with WidgetsBindingObserver {
   late int _currentIndex;
   final ValueNotifier<Offset?> _fabPositionNotifier = ValueNotifier<Offset?>(null);
   final ValueNotifier<bool> _isFabDraggingNotifier = ValueNotifier<bool>(false);
   Offset? _dragStartPointerGlobal;
   Offset? _dragStartFabPos;
   double _fabDragDistance = 0;
+  Timer? _automationSyncDebounce;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentIndex = widget.initialIndex;
     _restoreActiveTab();
+    NotificationService.init(
+      onCompletionChanged: () {
+        if (mounted) {
+          ref.read(scheduleProvider.notifier).reloadCompletionsFromStorage();
+          _scheduleAutomationSync();
+        }
+      },
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      await ref.read(scheduleProvider.notifier).reloadCompletionsFromStorage();
+      _scheduleAutomationSync();
       if (!mounted) return;
       await AppUpdateService.checkForUpdate(context);
       if (!mounted) return;
@@ -58,6 +77,63 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         },
       );
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.read(scheduleProvider.notifier).reloadCompletionsFromStorage().then((_) {
+        if (mounted) _scheduleAutomationSync();
+      });
+    }
+  }
+
+  void _scheduleAutomationSync() {
+    _automationSyncDebounce?.cancel();
+    _automationSyncDebounce = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) _syncWidgetsAndNotifications();
+    });
+  }
+
+  Future<void> _syncWidgetsAndNotifications() async {
+    try {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final tomorrow = today.add(const Duration(days: 1));
+      final todayPrayers = ref.read(prayerTimesProvider(today)).asData?.value;
+      if (todayPrayers == null) return;
+      final tomorrowPrayers =
+          ref.read(prayerTimesProvider(tomorrow)).asData?.value;
+
+      final settings = ref.read(settingsProvider);
+      final notifier = ref.read(scheduleProvider.notifier);
+      final todayTasks = notifier.getAdjustedTasksForDate(today, todayPrayers);
+      final tomorrowTasks = tomorrowPrayers != null
+          ? notifier.getAdjustedTasksForDate(tomorrow, tomorrowPrayers)
+          : const <TaskItem>[];
+
+      await MeeqafNativeBridge.pushHomeWidgetSnapshot(
+        today: today,
+        prayers: todayPrayers,
+        adjustedTasks: todayTasks,
+        statusResolver: notifier.getTaskStatusForDate,
+        calendarType: settings.calendarType,
+        isArabic: settings.languageCode != 'en',
+        hijriOffsetDays: settings.hijriOffsetDays,
+        hijriAutoAdjust: settings.hijriAutoAdjust,
+      );
+
+      await NotificationService.syncScheduleNotifications(
+        settings: settings,
+        today: today,
+        todayPrayers: todayPrayers,
+        todayTasks: todayTasks,
+        tomorrow: tomorrow,
+        tomorrowPrayers: tomorrowPrayers,
+        tomorrowTasks: tomorrowTasks,
+        statusResolver: notifier.getTaskStatusForDate,
+      );
+    } catch (_) {}
   }
 
   // فتح ورقة إضافة المهمة
@@ -125,6 +201,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _automationSyncDebounce?.cancel();
     _fabPositionNotifier.dispose();
     _isFabDraggingNotifier.dispose();
     for (var controller in _scrollControllers) {
@@ -188,6 +266,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final settings = ref.watch(settingsProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final selectedDate = ref.watch(selectedDateProvider);
+
+    final nowDay = DateTime.now();
+    final todayKey = DateTime(nowDay.year, nowDay.month, nowDay.day);
+    ref.listen<ScheduleState>(scheduleProvider, (_, __) {
+      _scheduleAutomationSync();
+    });
+    ref.listen<SiyaqSettings>(settingsProvider, (_, __) {
+      _scheduleAutomationSync();
+    });
+    ref.listen<AsyncValue<PrayerTimes>>(prayerTimesProvider(todayKey), (_, __) {
+      _scheduleAutomationSync();
+    });
     
     final currentThemeMode = switch (settings.themeMode) {
       'light' => ThemeMode.light,

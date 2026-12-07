@@ -600,6 +600,13 @@ class CloudSyncController extends Notifier<SyncStatus> {
               prev.calendarType != next.calendarType ||
               prev.hijriOffsetDays != next.hijriOffsetDays ||
               prev.hijriAutoAdjust != next.hijriAutoAdjust ||
+              prev.notificationsEnabled != next.notificationsEnabled ||
+              prev.prayerNotificationsEnabled != next.prayerNotificationsEnabled ||
+              prev.taskStartNotificationsEnabled != next.taskStartNotificationsEnabled ||
+              prev.taskEndConfirmationEnabled != next.taskEndConfirmationEnabled ||
+              prev.reminderMinutesBefore != next.reminderMinutesBefore ||
+              prev.respectSleepQuietHours != next.respectSleepQuietHours ||
+              prev.notificationSoundMode != next.notificationSoundMode ||
               !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
         _scheduleAutoPush();

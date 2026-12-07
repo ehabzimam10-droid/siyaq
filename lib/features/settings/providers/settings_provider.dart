@@ -22,6 +22,17 @@ class SiyaqSettings {
   final String calendarType; // 'gregorian' | 'hijri' | 'both'
   final int hijriOffsetDays; // -2 .. +2
   final bool hijriAutoAdjust;
+  // Notification & reminder preferences
+  final bool notificationsEnabled;
+  final bool prayerNotificationsEnabled;
+  final bool taskStartNotificationsEnabled;
+  final bool taskEndConfirmationEnabled;
+  final int reminderMinutesBefore; // 0, 5, 10, 15, 30
+  final bool respectSleepQuietHours;
+  final String notificationSoundMode; // 'default' | 'silent' | 'custom'
+  // Device-local only (never synced to cloud)
+  final String? customSoundUri;
+  final String? customSoundName;
 
   SiyaqSettings({
     required this.geminiApiKey,
@@ -41,6 +52,15 @@ class SiyaqSettings {
     this.calendarType = 'both',
     this.hijriOffsetDays = 0,
     this.hijriAutoAdjust = true,
+    this.notificationsEnabled = true,
+    this.prayerNotificationsEnabled = true,
+    this.taskStartNotificationsEnabled = true,
+    this.taskEndConfirmationEnabled = true,
+    this.reminderMinutesBefore = 10,
+    this.respectSleepQuietHours = true,
+    this.notificationSoundMode = 'default',
+    this.customSoundUri,
+    this.customSoundName,
   });
 
   String get activeApiKey {
@@ -104,6 +124,16 @@ class SiyaqSettings {
     String? calendarType,
     int? hijriOffsetDays,
     bool? hijriAutoAdjust,
+    bool? notificationsEnabled,
+    bool? prayerNotificationsEnabled,
+    bool? taskStartNotificationsEnabled,
+    bool? taskEndConfirmationEnabled,
+    int? reminderMinutesBefore,
+    bool? respectSleepQuietHours,
+    String? notificationSoundMode,
+    String? customSoundUri,
+    String? customSoundName,
+    bool clearCustomSound = false,
   }) {
     return SiyaqSettings(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
@@ -125,6 +155,23 @@ class SiyaqSettings {
       calendarType: calendarType ?? this.calendarType,
       hijriOffsetDays: hijriOffsetDays ?? this.hijriOffsetDays,
       hijriAutoAdjust: hijriAutoAdjust ?? this.hijriAutoAdjust,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      prayerNotificationsEnabled:
+          prayerNotificationsEnabled ?? this.prayerNotificationsEnabled,
+      taskStartNotificationsEnabled:
+          taskStartNotificationsEnabled ?? this.taskStartNotificationsEnabled,
+      taskEndConfirmationEnabled:
+          taskEndConfirmationEnabled ?? this.taskEndConfirmationEnabled,
+      reminderMinutesBefore:
+          reminderMinutesBefore ?? this.reminderMinutesBefore,
+      respectSleepQuietHours:
+          respectSleepQuietHours ?? this.respectSleepQuietHours,
+      notificationSoundMode:
+          notificationSoundMode ?? this.notificationSoundMode,
+      customSoundUri:
+          clearCustomSound ? null : (customSoundUri ?? this.customSoundUri),
+      customSoundName:
+          clearCustomSound ? null : (customSoundName ?? this.customSoundName),
     );
   }
 
@@ -150,6 +197,13 @@ class SiyaqSettings {
       'calendarType': calendarType,
       'hijriOffsetDays': hijriOffsetDays.clamp(-2, 2),
       'hijriAutoAdjust': hijriAutoAdjust,
+      'notificationsEnabled': notificationsEnabled,
+      'prayerNotificationsEnabled': prayerNotificationsEnabled,
+      'taskStartNotificationsEnabled': taskStartNotificationsEnabled,
+      'taskEndConfirmationEnabled': taskEndConfirmationEnabled,
+      'reminderMinutesBefore': reminderMinutesBefore.clamp(0, 60),
+      'respectSleepQuietHours': respectSleepQuietHours,
+      'notificationSoundMode': notificationSoundMode,
     };
   }
 }
@@ -172,6 +226,15 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _calendarTypeKey = 'setting_calendar_type';
   static const String _hijriOffsetKey = 'setting_hijri_offset_days';
   static const String _hijriAutoAdjustKey = 'setting_hijri_auto_adjust';
+  static const String _notifEnabledKey = 'setting_notifications_enabled';
+  static const String _prayerNotifEnabledKey = 'setting_prayer_notif_enabled';
+  static const String _taskStartNotifKey = 'setting_task_start_notif_enabled';
+  static const String _taskEndConfirmNotifKey = 'setting_task_end_confirm_enabled';
+  static const String _reminderMinutesKey = 'setting_reminder_minutes_before';
+  static const String _respectSleepQuietKey = 'setting_respect_sleep_quiet';
+  static const String _notifSoundModeKey = 'setting_notif_sound_mode';
+  static const String _customSoundUriKey = 'setting_custom_sound_uri';
+  static const String _customSoundNameKey = 'setting_custom_sound_name';
 
   @override
   SiyaqSettings build() {
@@ -269,6 +332,15 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       calendarType: prefs.getString(_calendarTypeKey) ?? 'both',
       hijriOffsetDays: (prefs.getInt(_hijriOffsetKey) ?? 0).clamp(-2, 2),
       hijriAutoAdjust: prefs.getBool(_hijriAutoAdjustKey) ?? true,
+      notificationsEnabled: prefs.getBool(_notifEnabledKey) ?? true,
+      prayerNotificationsEnabled: prefs.getBool(_prayerNotifEnabledKey) ?? true,
+      taskStartNotificationsEnabled: prefs.getBool(_taskStartNotifKey) ?? true,
+      taskEndConfirmationEnabled: prefs.getBool(_taskEndConfirmNotifKey) ?? true,
+      reminderMinutesBefore: (prefs.getInt(_reminderMinutesKey) ?? 10).clamp(0, 60),
+      respectSleepQuietHours: prefs.getBool(_respectSleepQuietKey) ?? true,
+      notificationSoundMode: prefs.getString(_notifSoundModeKey) ?? 'default',
+      customSoundUri: prefs.getString(_customSoundUriKey),
+      customSoundName: prefs.getString(_customSoundNameKey),
     );
   }
 
@@ -402,6 +474,77 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     state = state.copyWith(hijriAutoAdjust: enabled);
   }
 
+  Future<void> setNotificationsEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_notifEnabledKey, enabled);
+    state = state.copyWith(notificationsEnabled: enabled);
+  }
+
+  Future<void> setPrayerNotificationsEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prayerNotifEnabledKey, enabled);
+    state = state.copyWith(prayerNotificationsEnabled: enabled);
+  }
+
+  Future<void> setTaskStartNotificationsEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_taskStartNotifKey, enabled);
+    state = state.copyWith(taskStartNotificationsEnabled: enabled);
+  }
+
+  Future<void> setTaskEndConfirmationEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_taskEndConfirmNotifKey, enabled);
+    state = state.copyWith(taskEndConfirmationEnabled: enabled);
+  }
+
+  Future<void> setReminderMinutesBefore(int minutes) async {
+    final clamped = minutes.clamp(0, 60);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_reminderMinutesKey, clamped);
+    state = state.copyWith(reminderMinutesBefore: clamped);
+  }
+
+  Future<void> setRespectSleepQuietHours(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_respectSleepQuietKey, enabled);
+    state = state.copyWith(respectSleepQuietHours: enabled);
+  }
+
+  Future<void> setNotificationSoundMode(String mode) async {
+    final normalized = (mode == 'default' || mode == 'silent' || mode == 'custom')
+        ? mode
+        : 'default';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_notifSoundModeKey, normalized);
+    state = state.copyWith(notificationSoundMode: normalized);
+  }
+
+  Future<void> setCustomNotificationSound({
+    required String? uri,
+    required String? name,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (uri == null || uri.isEmpty) {
+      await prefs.remove(_customSoundUriKey);
+      await prefs.remove(_customSoundNameKey);
+      await prefs.setString(_notifSoundModeKey, 'default');
+      state = state.copyWith(
+        clearCustomSound: true,
+        notificationSoundMode: 'default',
+      );
+    } else {
+      await prefs.setString(_customSoundUriKey, uri);
+      await prefs.setString(_customSoundNameKey, name ?? 'صوت مخصص');
+      await prefs.setString(_notifSoundModeKey, 'custom');
+      state = state.copyWith(
+        customSoundUri: uri,
+        customSoundName: name ?? 'صوت مخصص',
+        notificationSoundMode: 'custom',
+      );
+    }
+  }
+
   Future<void> applySyncedSettings(Map<String, dynamic> map) async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, PrayerConfig> nextConfigs = state.prayerConfigs;
@@ -495,6 +638,40 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.setInt(_hijriOffsetKey, nextOffset);
     await prefs.setBool(_hijriAutoAdjustKey, nextAutoHijri);
 
+    final nextNotifEnabled = map['notificationsEnabled'] is bool
+        ? map['notificationsEnabled'] as bool
+        : state.notificationsEnabled;
+    final nextPrayerNotif = map['prayerNotificationsEnabled'] is bool
+        ? map['prayerNotificationsEnabled'] as bool
+        : state.prayerNotificationsEnabled;
+    final nextTaskStartNotif = map['taskStartNotificationsEnabled'] is bool
+        ? map['taskStartNotificationsEnabled'] as bool
+        : state.taskStartNotificationsEnabled;
+    final nextTaskEndConfirm = map['taskEndConfirmationEnabled'] is bool
+        ? map['taskEndConfirmationEnabled'] as bool
+        : state.taskEndConfirmationEnabled;
+    final nextReminderMins = map['reminderMinutesBefore'] is int
+        ? (map['reminderMinutesBefore'] as int).clamp(0, 60)
+        : state.reminderMinutesBefore;
+    final nextRespectSleep = map['respectSleepQuietHours'] is bool
+        ? map['respectSleepQuietHours'] as bool
+        : state.respectSleepQuietHours;
+    final rawSoundMode = map['notificationSoundMode'];
+    final nextSoundMode = (rawSoundMode is String &&
+            (rawSoundMode == 'default' ||
+                rawSoundMode == 'silent' ||
+                rawSoundMode == 'custom'))
+        ? rawSoundMode
+        : state.notificationSoundMode;
+
+    await prefs.setBool(_notifEnabledKey, nextNotifEnabled);
+    await prefs.setBool(_prayerNotifEnabledKey, nextPrayerNotif);
+    await prefs.setBool(_taskStartNotifKey, nextTaskStartNotif);
+    await prefs.setBool(_taskEndConfirmNotifKey, nextTaskEndConfirm);
+    await prefs.setInt(_reminderMinutesKey, nextReminderMins);
+    await prefs.setBool(_respectSleepQuietKey, nextRespectSleep);
+    await prefs.setString(_notifSoundModeKey, nextSoundMode);
+
     state = state.copyWith(
       prayerConfigs: nextConfigs,
       isRamadanModeEnabled: nextRamadan,
@@ -510,6 +687,13 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       calendarType: nextCalType,
       hijriOffsetDays: nextOffset,
       hijriAutoAdjust: nextAutoHijri,
+      notificationsEnabled: nextNotifEnabled,
+      prayerNotificationsEnabled: nextPrayerNotif,
+      taskStartNotificationsEnabled: nextTaskStartNotif,
+      taskEndConfirmationEnabled: nextTaskEndConfirm,
+      reminderMinutesBefore: nextReminderMins,
+      respectSleepQuietHours: nextRespectSleep,
+      notificationSoundMode: nextSoundMode,
     );
   }
 
@@ -531,6 +715,15 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_calendarTypeKey);
     await prefs.remove(_hijriOffsetKey);
     await prefs.remove(_hijriAutoAdjustKey);
+    await prefs.remove(_notifEnabledKey);
+    await prefs.remove(_prayerNotifEnabledKey);
+    await prefs.remove(_taskStartNotifKey);
+    await prefs.remove(_taskEndConfirmNotifKey);
+    await prefs.remove(_reminderMinutesKey);
+    await prefs.remove(_respectSleepQuietKey);
+    await prefs.remove(_notifSoundModeKey);
+    await prefs.remove(_customSoundUriKey);
+    await prefs.remove(_customSoundNameKey);
 
     final defaultConfigs = {
       'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),

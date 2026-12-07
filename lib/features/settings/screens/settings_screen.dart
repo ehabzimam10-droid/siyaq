@@ -11,6 +11,7 @@ import '../../auth/services/cloud_sync_service.dart';
 import '../../feedback/screens/feedback_screen.dart';
 import '../../tours/app_release_registry.dart';
 import '../../tours/tour_models.dart';
+import 'notifications_settings_screen.dart';
 import 'settings_sub_screens.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -235,6 +236,37 @@ class SettingsScreen extends ConsumerWidget {
                             Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => const AiPrayerSettingsScreen(),
+                              ),
+                            );
+                          },
+                          isDark: isDark,
+                        ),
+                        Divider(
+                          color: isDark
+                              ? Colors.white12
+                              : const Color(0xFFE2E8F0),
+                          indent: 64,
+                        ),
+                        _buildNavTile(
+                          context: context,
+                          icon: Icons.notifications_active_rounded,
+                          iconColor: isDark
+                              ? const Color(0xFFFBBF24)
+                              : const Color(0xFFD97706),
+                          iconBgColor: isDark
+                              ? const Color(0xFFFBBF24).withValues(alpha: 0.14)
+                              : const Color(0xFFFEF3C7),
+                          title: isAr
+                              ? 'الإشعارات والتنبيهات والودجت'
+                              : 'Notifications & Home Widgets',
+                          subtitle: isAr
+                              ? 'أصوات التنبيه المخصصة، تذكير المهام والصلوات، وودجت الشاشة الرئيسية'
+                              : 'Custom alert tones, task & prayer reminders, and Home Screen widgets',
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) =>
+                                    const NotificationsSettingsScreen(),
                               ),
                             );
                           },

@@ -11,6 +11,8 @@ import 'package:siyaq/core/models/schedule_template.dart';
 import 'package:siyaq/core/models/special_day_profile.dart';
 import 'package:siyaq/core/models/task_item.dart';
 import 'package:siyaq/core/services/hijri_calendar_service.dart';
+import 'package:siyaq/core/services/meeqaf_native_bridge.dart';
+import 'package:siyaq/core/services/notification_service.dart';
 import 'package:siyaq/core/theme/theme.dart';
 import 'package:siyaq/core/widgets/avatar_widget.dart';
 import 'package:siyaq/core/widgets/meeqaf_avatars.dart';
@@ -18,6 +20,7 @@ import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
 import 'package:siyaq/core/widgets/weekday_multi_selector.dart';
 import 'package:siyaq/features/assistant/providers/ai_chat_provider.dart';
 import 'package:siyaq/features/feedback/screens/feedback_screen.dart';
+import 'package:siyaq/features/settings/screens/notifications_settings_screen.dart';
 import 'package:siyaq/features/settings/screens/templates_manager_screen.dart';
 import 'package:siyaq/features/settings/screens/weekly_schedule_manager.dart';
 import 'package:siyaq/features/settings/widgets/weekly_calendar_grid_view.dart';
@@ -47,7 +50,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1', '2.2.0']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -921,6 +924,124 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('يوم مميز جديد'), findsOneWidget);
       expect(find.textContaining('الأيام البيض'), findsOneWidget);
+    });
+
+    test('Notification settings keep customSoundUri device-local and NotificationService rotates channel ID per sound', () {
+      final base = SiyaqSettings(
+        geminiApiKey: '',
+        openaiApiKey: '',
+        prayerConfigs: const {},
+        notificationsEnabled: true,
+        prayerNotificationsEnabled: true,
+        taskStartNotificationsEnabled: true,
+        taskEndConfirmationEnabled: true,
+        reminderMinutesBefore: 15,
+        respectSleepQuietHours: true,
+        notificationSoundMode: 'custom',
+        customSoundUri: 'content://media/external/audio/123',
+        customSoundName: 'athan.mp3',
+      );
+
+      final syncMap = base.toSyncMap();
+      expect(syncMap['reminderMinutesBefore'], equals(15));
+      expect(syncMap['notificationSoundMode'], equals('custom'));
+      expect(syncMap.containsKey('customSoundUri'), isFalse);
+      expect(syncMap.containsKey('customSoundName'), isFalse);
+
+      final defaultChannel = NotificationService.channelIdFor(
+        base.copyWith(notificationSoundMode: 'default'),
+      );
+      final silentChannel = NotificationService.channelIdFor(
+        base.copyWith(notificationSoundMode: 'silent'),
+      );
+      final customChannel = NotificationService.channelIdFor(base);
+      expect(defaultChannel, isNot(equals(silentChannel)));
+      expect(customChannel, startsWith('meeqaf_alerts_custom_'));
+    });
+
+    test('MeeqafNativeBridge.pushHomeWidgetSnapshot persists structured snapshot for Android widgets', () async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      final today = DateTime(2026, 5, 10);
+      final prayers = PrayerTimes(
+        fajr: DateTime(2026, 5, 10, 4, 30),
+        sunrise: DateTime(2026, 5, 10, 5, 50),
+        dhuhr: DateTime(2026, 5, 10, 12, 10),
+        asr: DateTime(2026, 5, 10, 15, 35),
+        maghrib: DateTime(2026, 5, 10, 18, 30),
+        isha: DateTime(2026, 5, 10, 20, 0),
+        dateString: '2026-05-10',
+      );
+      final task = TaskItem(
+        id: 'w_task_1',
+        title: 'مراجعة الخطة',
+        startTime: DateTime(2026, 5, 10, 10, 0),
+        endTime: DateTime(2026, 5, 10, 11, 0),
+        taskType: 'single_date',
+      );
+
+      await MeeqafNativeBridge.pushHomeWidgetSnapshot(
+        today: today,
+        prayers: prayers,
+        adjustedTasks: [task],
+        statusResolver: (t, d) => 'pending',
+        calendarType: 'both',
+        isArabic: true,
+        hijriOffsetDays: 0,
+        hijriAutoAdjust: true,
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(MeeqafNativeBridge.widgetSnapshotPrefsKey);
+      expect(saved, isNotNull);
+      expect(saved, contains('مراجعة الخطة'));
+      expect(saved, contains('2026-05-10'));
+    });
+
+    testWidgets('NotificationsSettingsScreen renders cleanly on 390px mobile without overflow', (WidgetTester tester) async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: SiyaqTheme.lightTheme,
+            darkTheme: SiyaqTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const NotificationsSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('تفعيل الإشعارات والتنبيهات'), findsOneWidget);
+      expect(find.text('تجربة التنبيه والصوت الآن'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('صوت التنبيهات والنغمة المخصصة'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('صوت التنبيهات والنغمة المخصصة'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('ودجت الشاشة الرئيسية التفاعلي'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('ودجت الشاشة الرئيسية التفاعلي'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.1.1';
+  static const String currentVersion = '2.2.0';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -253,6 +253,26 @@ class AppReleaseRegistry {
       ],
       bulletsEn: [
         'Improved reliability and delivery speed for user feedback and suggestions.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.2.0',
+      buildNumber: 11,
+      titleAr: 'نظام الإشعارات الذكية، الصوت المخصص، وودجت الشاشة الرئيسية التفاعلي',
+      titleEn: 'Smart Interactive Notifications, Custom Sounds & Home Screen Widgets',
+      bulletsAr: [
+        'قسم جديد بالكامل في الإعدادات لإدارة الإشعارات والتنبيهات والودجت بمرونة تامة.',
+        'تنبيهات ذكية لمواقيت الصلاة وبداية المهام مع خيار التذكير المسبق وكتم التنبيهات تلقائياً أثناء وقت النوم.',
+        'إشعار تأكيد الإنجاز التفاعلي عند انتهاء المهمة بزرّي «تم الإنجاز ✓» و«لم تُنجز ✕» مباشرة من شريط الإشعارات دون فتح التطبيق.',
+        'إمكانية اختيار صوت التنبيه المخصص من ملفات جهازك أو نغمات النظام مع زر استماع فوري وتجربة التنبيه.',
+        'إضافة ودجت تفاعلي للشاشة الرئيسية (مقاس مهام اليوم والصلاة 4×2 والمقاس المصغّر 2×2) لمتابعة صلاتك وإنجاز مهامك بضغطة واحدة من خارج التطبيق.',
+      ],
+      bulletsEn: [
+        'New dedicated Notifications & Home Widgets settings section.',
+        'Smart alerts for prayer times and task starts with configurable pre-reminders and automatic sleep quiet hours.',
+        'Interactive end-of-task confirmation alerts with Done ✓ and Not done ✕ buttons directly from the notification shade.',
+        'Pick any custom notification tone from your device audio files or system sounds with instant preview & test notification.',
+        'Interactive Android Home Screen Widgets (Today Tasks 4x2 & Compact 2x2) to view next prayer and check off tasks in 1 tap.',
       ],
     ),
   ];

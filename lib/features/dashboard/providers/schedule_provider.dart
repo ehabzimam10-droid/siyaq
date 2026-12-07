@@ -346,6 +346,26 @@ class ScheduleNotifier extends Notifier<ScheduleState> {
     if (nextTasks != null) await _saveTasks();
   }
 
+  /// Reloads per-date completions from SharedPreferences (e.g. after the user
+  /// checks off a task from the Android Home Screen Widget or Notification).
+  Future<void> reloadCompletionsFromStorage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final completionsJson = prefs.getString(_taskCompletionsPrefsKey);
+      if (completionsJson == null || completionsJson.isEmpty) return;
+      final decoded = jsonDecode(completionsJson) as Map<String, dynamic>;
+      final loaded = <String, Map<String, String>>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is Map) {
+          loaded[entry.key] = (entry.value as Map)
+              .map((k, v) => MapEntry(k.toString(), v.toString()));
+        }
+      }
+      state = state.copyWith(taskCompletions: loaded);
+    } catch (_) {}
+  }
+
   /// Finds the highest-priority enabled [SpecialDayProfile] matching [date].
   SpecialDayProfile? resolveSpecialDayForDate(DateTime date) {
     final settings = ref.read(settingsProvider);

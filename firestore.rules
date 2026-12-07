@@ -208,6 +208,11 @@ service cloud.firestore {
         'autoShowWhatsNew',
         'notificationsEnabled',
         'prayerNotificationsEnabled',
+        'taskStartNotificationsEnabled',
+        'taskEndConfirmationEnabled',
+        'reminderMinutesBefore',
+        'respectSleepQuietHours',
+        'notificationSoundMode',
         'manualActiveRoutineId',
         'calendarType',
         'hijriOffsetDays',
@@ -216,7 +221,7 @@ service cloud.firestore {
       return settings is map &&
         !settings.keys().hasAny(forbiddenSecretKeys) &&
         settings.keys().hasOnly(allowedSettingsKeys) &&
-        settings.keys().size() <= 20 &&
+        settings.keys().size() <= 30 &&
         (!('activeAiProvider' in settings) ||
           (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
         (!('providerModels' in settings) ||
@@ -241,6 +246,16 @@ service cloud.firestore {
           settings.notificationsEnabled is bool) &&
         (!('prayerNotificationsEnabled' in settings) ||
           settings.prayerNotificationsEnabled is bool) &&
+        (!('taskStartNotificationsEnabled' in settings) ||
+          settings.taskStartNotificationsEnabled is bool) &&
+        (!('taskEndConfirmationEnabled' in settings) ||
+          settings.taskEndConfirmationEnabled is bool) &&
+        (!('reminderMinutesBefore' in settings) ||
+          (settings.reminderMinutesBefore is int && settings.reminderMinutesBefore >= 0 && settings.reminderMinutesBefore <= 60)) &&
+        (!('respectSleepQuietHours' in settings) ||
+          settings.respectSleepQuietHours is bool) &&
+        (!('notificationSoundMode' in settings) ||
+          (settings.notificationSoundMode is string && settings.notificationSoundMode in ['default', 'silent', 'custom'])) &&
         (!('manualActiveRoutineId' in settings) || settings.manualActiveRoutineId == null ||
           (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80)) &&
         (!('calendarType' in settings) ||
