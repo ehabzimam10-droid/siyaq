@@ -7,6 +7,8 @@ import '../../../core/services/hijri_calendar_service.dart';
 import '../../../core/theme/colors.dart';
 import '../../../core/widgets/solarium_glass_container.dart';
 import '../../../core/widgets/siyaq_toast.dart';
+import '../../goals/providers/side_goals_provider.dart';
+import '../../goals/screens/side_goals_screen.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../tours/tour_models.dart';
 import '../providers/schedule_provider.dart';
@@ -437,6 +439,194 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           ),
                         ),
                       ),
+                    ),
+
+                    // شريط الوصول السريع: الأهداف والمهام المرنة + سجل الإنجازات
+                    Builder(
+                      builder: (ctx) {
+                        final goals = ref.watch(sideGoalsProvider);
+                        final activeGoalsCount =
+                            goals.where((g) => !g.isCompleted).length;
+                        final completedGoalsCount =
+                            goals.where((g) => g.isCompleted).length;
+                        final scheduleCompletionsCount = ref
+                            .watch(scheduleProvider)
+                            .taskCompletions
+                            .values
+                            .fold<int>(
+                              0,
+                              (acc, m) =>
+                                  acc +
+                                  m.values.where((v) => v == 'completed').length,
+                            );
+                        final totalAchieved =
+                            completedGoalsCount + scheduleCompletionsCount;
+                        final gold = isDark
+                            ? SiyaqColors.accentGold
+                            : const Color(0xFFD97706);
+                        final teal = isDark
+                            ? SiyaqColors.accentTeal
+                            : const Color(0xFF0D9488);
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10.0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: SolariumGlassContainer(
+                                  borderRadius: 18,
+                                  padding: EdgeInsets.zero,
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(18),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const SideGoalsScreen(
+                                              initialTab: 0,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.flag_rounded,
+                                                color: gold, size: 18),
+                                            const SizedBox(width: 7),
+                                            Expanded(
+                                              child: Text(
+                                                isAr
+                                                    ? 'الأهداف المرنة'
+                                                    : 'Flexible Goals',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: isDark
+                                                      ? Colors.white
+                                                      : const Color(0xFF0F172A),
+                                                ),
+                                              ),
+                                            ),
+                                            if (activeGoalsCount > 0)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: gold.withValues(
+                                                      alpha: 0.2),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  '$activeGoalsCount',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: gold,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: SolariumGlassContainer(
+                                  borderRadius: 18,
+                                  padding: EdgeInsets.zero,
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    borderRadius: BorderRadius.circular(18),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const SideGoalsScreen(
+                                              initialTab: 1,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.emoji_events_rounded,
+                                                color: teal, size: 18),
+                                            const SizedBox(width: 7),
+                                            Expanded(
+                                              child: Text(
+                                                isAr
+                                                    ? 'سجل الإنجازات'
+                                                    : 'Achievements',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: isDark
+                                                      ? Colors.white
+                                                      : const Color(0xFF0F172A),
+                                                ),
+                                              ),
+                                            ),
+                                            if (totalAchieved > 0)
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: teal.withValues(
+                                                      alpha: 0.2),
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  '$totalAchieved',
+                                                  style: TextStyle(
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: teal,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
 
                     // عنوان قسم الجدول والتاريخ

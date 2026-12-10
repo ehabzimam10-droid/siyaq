@@ -1,5 +1,4 @@
 import 'dart:ui';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 import 'fluid_background.dart';
@@ -32,60 +31,65 @@ class SolariumGlassContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final useLightGlass = PerformanceModeScope.reducedEffects || kIsWeb;
+    return ValueListenableBuilder<bool>(
+      valueListenable: PerformanceModeScope.notifier,
+      builder: (context, reducedEffects, _) {
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final useLightGlass = reducedEffects;
 
-    // Translucent frosted surface: slightly richer alpha when real-time blur
-    // is skipped so legibility and frosted glass aesthetic stay crisp at 60fps.
-    final defaultBg = useLightGlass
-        ? (isDark ? const Color(0xBA0F1D32) : const Color(0xDDFFFFFF))
-        : (isDark ? SiyaqColors.darkGlassBg : SiyaqColors.lightGlassBg);
-    final defaultBorder =
-        isDark ? SiyaqColors.darkGlassBorder : SiyaqColors.lightGlassBorder;
+        // Translucent frosted surface: slightly richer alpha when real-time blur
+        // is skipped so legibility and frosted glass aesthetic stay crisp at 60fps.
+        final defaultBg = useLightGlass
+            ? (isDark ? const Color(0xBA0F1D32) : const Color(0xDDFFFFFF))
+            : (isDark ? SiyaqColors.darkGlassBg : SiyaqColors.lightGlassBg);
+        final defaultBorder =
+            isDark ? SiyaqColors.darkGlassBorder : SiyaqColors.lightGlassBorder;
 
-    final innerCard = Container(
-      padding: padding ?? const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(
-        color: customBgColor ?? defaultBg,
-        borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(
-          color: customBorderColor ?? defaultBorder,
-          width: 1.0,
-        ),
-      ),
-      child: child,
-    );
+        final innerCard = Container(
+          padding: padding ?? const EdgeInsets.all(16.0),
+          decoration: BoxDecoration(
+            color: customBgColor ?? defaultBg,
+            borderRadius: BorderRadius.circular(borderRadius),
+            border: Border.all(
+              color: customBorderColor ?? defaultBorder,
+              width: 1.0,
+            ),
+          ),
+          child: child,
+        );
 
-    return Container(
-      width: width,
-      height: height,
-      margin: margin,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: boxShadow ??
-            [
-              BoxShadow(
-                color: isDark
-                    ? Colors.black.withValues(alpha: 0.28)
-                    : const Color(0x0C0F172A),
-                blurRadius: isDark ? 20 : 12,
-                spreadRadius: isDark ? -4 : 0,
-                offset: const Offset(0, 4),
-              ),
-            ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
-        child: useLightGlass
-            ? innerCard
-            : BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: blur.clamp(0.0, 14.0),
-                  sigmaY: blur.clamp(0.0, 14.0),
-                ),
-                child: innerCard,
-              ),
-      ),
+        return Container(
+          width: width,
+          height: height,
+          margin: margin,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(borderRadius),
+            boxShadow: boxShadow ??
+                [
+                  BoxShadow(
+                    color: isDark
+                        ? Colors.black.withValues(alpha: 0.28)
+                        : const Color(0x0C0F172A),
+                    blurRadius: isDark ? 20 : 12,
+                    spreadRadius: isDark ? -4 : 0,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(borderRadius),
+            child: useLightGlass
+                ? innerCard
+                : BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: blur.clamp(0.0, 14.0),
+                      sigmaY: blur.clamp(0.0, 14.0),
+                    ),
+                    child: innerCard,
+                  ),
+          ),
+        );
+      },
     );
   }
 }

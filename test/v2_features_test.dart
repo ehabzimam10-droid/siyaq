@@ -8,8 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:siyaq/core/models/prayer_config.dart';
 import 'package:siyaq/core/models/prayer_times.dart';
 import 'package:siyaq/core/models/schedule_template.dart';
+import 'package:siyaq/core/models/side_goal_item.dart';
 import 'package:siyaq/core/models/special_day_profile.dart';
 import 'package:siyaq/core/models/task_item.dart';
+import 'package:siyaq/core/models/worship_reminder.dart';
 import 'package:siyaq/core/services/hijri_calendar_service.dart';
 import 'package:siyaq/core/services/meeqaf_native_bridge.dart';
 import 'package:siyaq/core/services/notification_service.dart';
@@ -20,6 +22,7 @@ import 'package:siyaq/core/widgets/solarium_glass_dropdown.dart';
 import 'package:siyaq/core/widgets/weekday_multi_selector.dart';
 import 'package:siyaq/features/assistant/providers/ai_chat_provider.dart';
 import 'package:siyaq/features/feedback/screens/feedback_screen.dart';
+import 'package:siyaq/features/goals/screens/side_goals_screen.dart';
 import 'package:siyaq/features/settings/screens/notifications_settings_screen.dart';
 import 'package:siyaq/features/settings/screens/templates_manager_screen.dart';
 import 'package:siyaq/features/settings/screens/weekly_schedule_manager.dart';
@@ -50,7 +53,7 @@ void main() {
       expect(AppReleaseRegistry.currentVersion, equals(match!.group(1)));
 
       final missedFrom100 = AppReleaseRegistry.missedReleasesChronological('1.0.0');
-      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1', '2.2.0', '2.3.0']);
+      expect(missedFrom100.map((r) => r.version).toList(), ['1.0.1', '1.0.2', '2.0.0', '2.0.1', '2.0.2', '2.0.3', '2.0.4', '2.1.0', '2.1.1', '2.2.0', '2.3.0', '2.4.0']);
 
       final stitched = AppReleaseRegistry.buildStitchedTour(sinceVersion: '1.0.0');
       expect(stitched, isNotEmpty);
@@ -351,7 +354,10 @@ void main() {
           scrollable: find.byType(Scrollable).first,
         );
         final tourBtn = find.text('عرض جولة لهذا التحديث').first;
-        await tester.ensureVisible(tourBtn);
+        await Scrollable.ensureVisible(
+          tester.element(tourBtn),
+          alignment: 0.5,
+        );
         await tester.pumpAndSettle();
         await tester.tap(tourBtn);
         await tester.pumpAndSettle();
@@ -1060,6 +1066,86 @@ void main() {
       );
       expect(find.text('ودجت مواقيت الصلاة فقط (4×1)'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    test('v2.4.0 Prayer Adhan channels, timing mode, worship reminders & SideGoalItem sync cleanly', () {
+      final settings = SiyaqSettings(
+        geminiApiKey: '',
+        openaiApiKey: '',
+        prayerConfigs: const {},
+        prayerSoundMode: 'adhan_melodic',
+        prayerAlertTimingMode: 'both',
+        customPrayerSoundUri: 'content://media/audio/adhan99',
+        extraWorshipReminders: const [
+          WorshipReminder(
+            id: 'preset_witr',
+            title: 'صلاة الوتر',
+            hour: 23,
+            minute: 15,
+            enabled: true,
+            iconKey: 'witr',
+          ),
+        ],
+      );
+
+      final sync = settings.toSyncMap();
+      expect(sync['prayerSoundMode'], equals('adhan_melodic'));
+      expect(sync['prayerAlertTimingMode'], equals('both'));
+      expect(sync.containsKey('customPrayerSoundUri'), isFalse);
+      expect((sync['extraWorshipReminders'] as List).length, equals(1));
+      expect(
+        NotificationService.prayerChannelIdFor(settings),
+        equals('meeqaf_prayer_adhan_melodic_v1'),
+      );
+
+      final g1 = SideGoalItem(
+        id: 'g1',
+        title: 'حفظ سورة الكهف',
+        horizon: 'month',
+        priority: 'important',
+        createdAt: '2026-12-10T10:00:00Z',
+      );
+      final g2 = SideGoalItem(
+        id: 'g2',
+        title: 'إنهاء دورة التصميم',
+        horizon: 'open',
+        isCompleted: true,
+        createdAt: '2026-12-09T10:00:00Z',
+        completedAt: '2026-12-10T11:00:00Z',
+      );
+      final merged = CloudSyncService.mergeSideGoals([g1], [g2]);
+      expect(merged.length, equals(2));
+      expect(merged.first.id, equals('g1'));
+    });
+
+    testWidgets('SideGoalsScreen renders Active Goals & Completed Log cleanly on 390px mobile', (WidgetTester tester) async {
+      await initTestLocale();
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            locale: const Locale('ar'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: SiyaqTheme.lightTheme,
+            darkTheme: SiyaqTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const SideGoalsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('الأهداف المرنة وسجل الإنجازات'), findsOneWidget);
+      expect(find.text('هدف جديد'), findsOneWidget);
     });
   });
 }

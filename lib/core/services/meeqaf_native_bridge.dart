@@ -79,6 +79,15 @@ class MeeqafNativeBridge {
     }
   }
 
+  static Future<void> previewRawSound(String rawName) async {
+    if (!isAndroid || rawName.isEmpty) return;
+    try {
+      await _channel.invokeMethod('previewRawSound', {'rawName': rawName});
+    } catch (e) {
+      debugPrint('previewRawSound error: $e');
+    }
+  }
+
   /// Requests Android 8+ launcher to pin either `'tasks'` (4x2) or `'compact'` (2x2) widget.
   static Future<bool> requestPinHomeWidget(String widgetType) async {
     if (!isAndroid) return false;

@@ -14,7 +14,8 @@ rules_version = '2';
 //   - customAvatarBase64: string | null (optional, <= 120000 chars or null)
 //   - bio: string | null (optional, <= 160 chars or null)
 //   - settings: map | null (optional, non-secret preferences only; MUST NOT contain
-//     geminiApiKey, openaiApiKey, apiKeys, or customEndpoints)
+//     geminiApiKey, openaiApiKey, apiKeys, customEndpoints, or device-local sound
+//     URI/name keys such as customPrayerSoundUri / customPrayerSoundName)
 //   - tourState: map | null (optional, onboardingSeen bool, lastSeenVersion string <= 32, completedTours list <= 50)
 //   - createdAt: timestamp | string (optional, ISO 8601 <= 64 chars; immutable)
 //   - updatedAt: timestamp | string (required, ISO 8601 <= 64 chars)
@@ -61,7 +62,7 @@ rules_version = '2';
 // Document ID: {chunkId} (1..128 chars)
 // Fields:
 //   - uid: string (required, == userId, immutable)
-//   - chunkType: string (required, in ['tasks', 'routines', 'templates', 'single_date', 'weekly_routine', 'ramadan', 'special_day', 'schedule', 'ai_chat'])
+//   - chunkType: string (required, in ['tasks', 'routines', 'templates', 'single_date', 'weekly_routine', 'weekly_profiles', 'ramadan', 'special_day', 'special_days', 'task_completions', 'side_goals', 'schedule', 'ai_chat'])
 //   - chunkIndex: int (optional, 0..1000)
 //   - totalChunks: int (optional, 1..1000)
 //   - items: list (optional, <= 500 items)
@@ -84,6 +85,8 @@ rules_version = '2';
 //   - platform: string | null (optional, <= 32 chars or null)
 //   - locale: string | null (optional, <= 16 chars or null)
 //   - themeMode: string | null (optional, <= 16 chars or null)
+//   - attachments: list | null (optional, <= 3 compressed base64 image strings, each <= 240000 chars)
+//   - videoUrl: string | null (optional, <= 500 chars or null)
 //   - status: string (required, 'new' on create; in ['new', 'reviewed', 'resolved', 'closed'] on admin update)
 //   - adminReply: string | null (optional, must be omitted or null on create; <= 1500 chars or null on admin update)
 //   - createdAt: timestamp | string (required, ISO 8601 <= 64 chars; immutable)
@@ -121,7 +124,7 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Helper Functions
+    // Shared Helper Functions (minimal database-level scope)
     // ===============================================================
 
     // Check if the user is authenticated (email_verified NOT required)
@@ -132,11 +135,6 @@ service cloud.firestore {
     // Check if authenticated user owns the path's userId
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
-    }
-
-    // Check if user is owner based on existing document's uid field
-    function isDocOwner() {
-      return isAuthenticated() && request.auth.uid == resource.data.uid;
     }
 
     // Verify uid field matches the authenticated user on create (if present)
@@ -162,11 +160,6 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly(fields);
     }
 
-    // Ensure immutable fields have not changed on update
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
-    }
-
     // Ensure createdAt is immutable once set
     function createdAtUnchanged() {
       return !('createdAt' in resource.data) ||
@@ -181,16 +174,12 @@ service cloud.firestore {
         email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
     }
 
-    // Validate ISO 8601 date-time string format (YYYY-MM-DDTHH:MM:SS...)
-    function isValidDateString(dateStr) {
-      return dateStr is string &&
-        dateStr.size() <= 64 &&
-        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*$");
-    }
-
-    // Validate timestamp or ISO 8601 date string
+    // Validate timestamp or ISO 8601 date-time string (YYYY-MM-DDTHH:MM:SS...)
     function isValidTimestampOrDateString(val) {
-      return val is timestamp || isValidDateString(val);
+      return val is timestamp ||
+        (val is string &&
+         val.size() <= 64 &&
+         val.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*$"));
     }
 
     // Check if the authenticated user is the verified admin
@@ -203,476 +192,506 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // Domain Validators
-    // ===============================================================
-
-    // Validate user settings map (explicitly blocks API keys & endpoints)
-    function isValidUserSettings(settings) {
-      let forbiddenSecretKeys = [
-        'geminiApiKey',
-        'openaiApiKey',
-        'apiKeys',
-        'customEndpoints'
-      ];
-      let allowedSettingsKeys = [
-        'activeAiProvider',
-        'providerModels',
-        'prayerConfigs',
-        'isRamadanModeEnabled',
-        'themeMode',
-        'calculationMethod',
-        'confirmDeleteTasks',
-        'locale',
-        'languageCode',
-        'autoShowWhatsNew',
-        'notificationsEnabled',
-        'prayerNotificationsEnabled',
-        'taskStartNotificationsEnabled',
-        'taskEndConfirmationEnabled',
-        'reminderMinutesBefore',
-        'respectSleepQuietHours',
-        'notificationSoundMode',
-        'manualActiveRoutineId',
-        'calendarType',
-        'hijriOffsetDays',
-        'hijriAutoAdjust',
-        'reminderOffsetsMinutes',
-        'reducedEffectsMode'
-      ];
-      return settings is map &&
-        !settings.keys().hasAny(forbiddenSecretKeys) &&
-        settings.keys().hasOnly(allowedSettingsKeys) &&
-        settings.keys().size() <= 30 &&
-        (!('activeAiProvider' in settings) ||
-          (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
-        (!('providerModels' in settings) ||
-          (settings.providerModels is map && settings.providerModels.keys().size() <= 20)) &&
-        (!('prayerConfigs' in settings) ||
-          (settings.prayerConfigs is map && settings.prayerConfigs.keys().size() <= 10)) &&
-        (!('isRamadanModeEnabled' in settings) ||
-          settings.isRamadanModeEnabled is bool) &&
-        (!('themeMode' in settings) ||
-          settings.themeMode in ['system', 'light', 'dark']) &&
-        (!('calculationMethod' in settings) ||
-          (settings.calculationMethod is string && settings.calculationMethod.size() <= 50)) &&
-        (!('confirmDeleteTasks' in settings) ||
-          settings.confirmDeleteTasks is bool) &&
-        (!('locale' in settings) ||
-          (settings.locale is string && settings.locale.size() <= 16)) &&
-        (!('languageCode' in settings) ||
-          (settings.languageCode is string && settings.languageCode.size() <= 16)) &&
-        (!('autoShowWhatsNew' in settings) ||
-          settings.autoShowWhatsNew is bool) &&
-        (!('notificationsEnabled' in settings) ||
-          settings.notificationsEnabled is bool) &&
-        (!('prayerNotificationsEnabled' in settings) ||
-          settings.prayerNotificationsEnabled is bool) &&
-        (!('taskStartNotificationsEnabled' in settings) ||
-          settings.taskStartNotificationsEnabled is bool) &&
-        (!('taskEndConfirmationEnabled' in settings) ||
-          settings.taskEndConfirmationEnabled is bool) &&
-        (!('reminderMinutesBefore' in settings) ||
-          (settings.reminderMinutesBefore is int && settings.reminderMinutesBefore >= 0 && settings.reminderMinutesBefore <= 60)) &&
-        (!('respectSleepQuietHours' in settings) ||
-          settings.respectSleepQuietHours is bool) &&
-        (!('notificationSoundMode' in settings) ||
-          (settings.notificationSoundMode is string && settings.notificationSoundMode in ['default', 'silent', 'custom'])) &&
-        (!('manualActiveRoutineId' in settings) || settings.manualActiveRoutineId == null ||
-          (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80)) &&
-        (!('calendarType' in settings) ||
-          settings.calendarType in ['gregorian', 'hijri', 'both']) &&
-        (!('hijriOffsetDays' in settings) ||
-          (settings.hijriOffsetDays is int && settings.hijriOffsetDays >= -2 && settings.hijriOffsetDays <= 2)) &&
-        (!('hijriAutoAdjust' in settings) ||
-          settings.hijriAutoAdjust is bool) &&
-        (!('reminderOffsetsMinutes' in settings) ||
-          (settings.reminderOffsetsMinutes is list && settings.reminderOffsetsMinutes.size() <= 10)) &&
-        (!('reducedEffectsMode' in settings) ||
-          settings.reducedEffectsMode is bool);
-    }
-
-    // Validate tour/onboarding state map
-    function isValidTourState(tourState) {
-      let allowedTourKeys = [
-        'onboardingSeen',
-        'lastSeenVersion',
-        'completedTours'
-      ];
-      return tourState is map &&
-        tourState.keys().hasOnly(allowedTourKeys) &&
-        (!('onboardingSeen' in tourState) || tourState.onboardingSeen is bool) &&
-        (!('lastSeenVersion' in tourState) || tourState.lastSeenVersion == null ||
-          (tourState.lastSeenVersion is string && tourState.lastSeenVersion.size() <= 32)) &&
-        (!('completedTours' in tourState) ||
-          (tourState.completedTours is list && tourState.completedTours.size() <= 50));
-    }
-
-    // Validate /users/{userId} profile & sync metadata document
-    function isValidUserProfile(data, userId) {
-      let allowedFields = [
-        'uid',
-        'displayName',
-        'email',
-        'avatarIndex',
-        'customAvatarBase64',
-        'bio',
-        'settings',
-        'tourState',
-        'createdAt',
-        'updatedAt',
-        'schemaVersion',
-        'lastSyncAt',
-        'lastSyncDevice'
-      ];
-      let requiredFields = [
-        'displayName',
-        'avatarIndex',
-        'updatedAt',
-        'schemaVersion'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
-        data.displayName is string && data.displayName.size() <= 80 &&
-        (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
-        data.avatarIndex is int && data.avatarIndex >= 0 && data.avatarIndex <= 49 &&
-        (!('customAvatarBase64' in data) || data.customAvatarBase64 == null ||
-          (data.customAvatarBase64 is string && data.customAvatarBase64.size() <= 120000)) &&
-        (!('bio' in data) || data.bio == null ||
-          (data.bio is string && data.bio.size() <= 160)) &&
-        (!('settings' in data) || data.settings == null || isValidUserSettings(data.settings)) &&
-        (!('tourState' in data) || data.tourState == null || isValidTourState(data.tourState)) &&
-        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
-        isValidTimestampOrDateString(data.updatedAt) &&
-        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
-        (!('lastSyncAt' in data) || data.lastSyncAt == null || isValidTimestampOrDateString(data.lastSyncAt)) &&
-        (!('lastSyncDevice' in data) || data.lastSyncDevice == null ||
-          (data.lastSyncDevice is string && data.lastSyncDevice.size() <= 100));
-    }
-
-    // Validate TaskItem document inside schedules/{docId}
-    function isValidTaskDocument(data, userId) {
-      let allowedFields = [
-        'uid',
-        'id',
-        'title',
-        'description',
-        'startTime',
-        'endTime',
-        'taskType',
-        'weekday',
-        'templateId',
-        'isSleepTime',
-        'prayerReaction',
-        'isFlexible',
-        'isCompleted',
-        'priority',
-        'isContinuation',
-        'originalTaskId',
-        'createdAt',
-        'updatedAt',
-        'schemaVersion'
-      ];
-      let requiredFields = [
-        'uid',
-        'id',
-        'title',
-        'startTime',
-        'endTime',
-        'taskType',
-        'isSleepTime',
-        'prayerReaction',
-        'isFlexible',
-        'isCompleted',
-        'priority',
-        'isContinuation'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        data.uid is string && data.uid == userId &&
-        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
-        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
-        isValidTimestampOrDateString(data.startTime) &&
-        isValidTimestampOrDateString(data.endTime) &&
-        data.taskType in ['single_date', 'weekly_routine', 'template', 'ramadan', 'special_day'] &&
-        (!('weekday' in data) || data.weekday == null ||
-          (data.weekday is int && data.weekday >= 1 && data.weekday <= 7)) &&
-        (!('templateId' in data) || data.templateId == null ||
-          (data.templateId is string && data.templateId.size() <= 128)) &&
-        data.isSleepTime is bool &&
-        data.prayerReaction in ['shift', 'pause', 'cancel'] &&
-        data.isFlexible is bool &&
-        data.isCompleted is bool &&
-        data.priority is int && data.priority >= 0 && data.priority <= 10 &&
-        data.isContinuation is bool &&
-        (!('originalTaskId' in data) || data.originalTaskId == null ||
-          (data.originalTaskId is string && data.originalTaskId.size() <= 128)) &&
-        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
-        (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
-        (!('schemaVersion' in data) ||
-          (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
-    }
-
-    // Validate ScheduleTemplate document inside schedules/{docId}
-    function isValidTemplateDocument(data, userId) {
-      let allowedFields = [
-        'uid',
-        'id',
-        'name',
-        'type',
-        'startDate',
-        'endDate',
-        'createdAt',
-        'updatedAt',
-        'schemaVersion'
-      ];
-      let requiredFields = [
-        'uid',
-        'id',
-        'name',
-        'type'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        data.uid is string && data.uid == userId &&
-        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-        data.type in ['ramadan', 'custom_date_range', 'weekly', 'template'] &&
-        (!('startDate' in data) || data.startDate == null || isValidTimestampOrDateString(data.startDate)) &&
-        (!('endDate' in data) || data.endDate == null || isValidTimestampOrDateString(data.endDate)) &&
-        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
-        (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
-        (!('schemaVersion' in data) ||
-          (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
-    }
-
-    // Validate chunked sync document (sync_chunks/{chunkId} or schedules/{docId})
-    function isValidSyncChunk(data, userId) {
-      let allowedFields = [
-        'uid',
-        'chunkType',
-        'chunkIndex',
-        'totalChunks',
-        'items',
-        'payload',
-        'checksum',
-        'createdAt',
-        'updatedAt',
-        'schemaVersion'
-      ];
-      let requiredFields = [
-        'uid',
-        'chunkType',
-        'updatedAt',
-        'schemaVersion'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        data.uid is string && data.uid == userId &&
-        data.chunkType in [
-          'tasks',
-          'routines',
-          'templates',
-          'single_date',
-          'weekly_routine',
-          'weekly_profiles',
-          'ramadan',
-          'special_day',
-          'special_days',
-          'task_completions',
-          'schedule',
-          'ai_chat'
-        ] &&
-        (!('chunkIndex' in data) ||
-          (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 1000)) &&
-        (!('totalChunks' in data) ||
-          (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 1000)) &&
-        (('items' in data) || ('payload' in data)) &&
-        (!('items' in data) || (data.items is list && data.items.size() <= 500)) &&
-        (!('payload' in data) || (data.payload is string && data.payload.size() <= 250000)) &&
-        (!('checksum' in data) || data.checksum == null ||
-          (data.checksum is string && data.checksum.size() <= 128)) &&
-        (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
-        isValidTimestampOrDateString(data.updatedAt) &&
-        data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100;
-    }
-
-    // Validate /users/{userId}/schedules/{docId} (task, template, or schedule chunk)
-    function isValidScheduleDoc(data, userId) {
-      return isValidTaskDocument(data, userId) ||
-        isValidTemplateDocument(data, userId) ||
-        isValidSyncChunk(data, userId);
-    }
-
-    // Shared base schema validator for /feedback/{reportId}
-    function isValidFeedbackBaseFields(data) {
-      let allowedFields = [
-        'type',
-        'title',
-        'message',
-        'contactEmail',
-        'uid',
-        'displayName',
-        'appVersion',
-        'platform',
-        'locale',
-        'themeMode',
-        'status',
-        'adminReply',
-        'createdAt',
-        'updatedAt'
-      ];
-      let requiredFields = [
-        'type',
-        'title',
-        'message',
-        'status',
-        'createdAt'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        data.type is string &&
-        data.type in ['bug', 'feature', 'improvement', 'other'] &&
-        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
-        data.message is string && data.message.size() >= 5 && data.message.size() <= 4000 &&
-        (!('contactEmail' in data) || data.contactEmail == null || isValidEmail(data.contactEmail)) &&
-        (!('displayName' in data) || data.displayName == null ||
-          (data.displayName is string && data.displayName.size() <= 80)) &&
-        (!('appVersion' in data) || data.appVersion == null ||
-          (data.appVersion is string && data.appVersion.size() <= 32)) &&
-        (!('platform' in data) || data.platform == null ||
-          (data.platform is string && data.platform.size() <= 32)) &&
-        (!('locale' in data) || data.locale == null ||
-          (data.locale is string && data.locale.size() <= 16)) &&
-        (!('themeMode' in data) || data.themeMode == null ||
-          (data.themeMode is string && data.themeMode.size() <= 16)) &&
-        isValidTimestampOrDateString(data.createdAt) &&
-        (!('updatedAt' in data) || data.updatedAt == null || isValidTimestampOrDateString(data.updatedAt));
-    }
-
-    // Validate /feedback/{reportId} on create (guests or authenticated users)
-    function isValidFeedbackCreate(data) {
-      return isValidFeedbackBaseFields(data) &&
-        (!('uid' in data) || data.uid == null ||
-          (isAuthenticated() && data.uid is string && data.uid == request.auth.uid)) &&
-        data.status == 'new' &&
-        (!('adminReply' in data) || data.adminReply == null);
-    }
-
-    // Validate /feedback/{reportId} on admin update (triage, status, reply)
-    function isValidFeedbackAdminUpdate(data) {
-      return isValidFeedbackBaseFields(data) &&
-        createdAtUnchanged() &&
-        (((!('uid' in resource.data) || resource.data.uid == null) &&
-            (!('uid' in data) || data.uid == null)) ||
-          ('uid' in resource.data && resource.data.uid != null &&
-            'uid' in data && data.uid == resource.data.uid)) &&
-        (!('uid' in data) || data.uid == null ||
-          (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
-        data.status is string &&
-        data.status in ['new', 'reviewed', 'resolved', 'closed'] &&
-        (!('adminReply' in data) || data.adminReply == null ||
-          (data.adminReply is string && data.adminReply.size() <= 1500));
-    }
-
-    // Validate /analytics_devices/{deviceId} anonymous, privacy-safe usage analytics
-    function isValidAnalyticsDevice(data) {
-      let allowedFields = [
-        'deviceId',
-        'platform',
-        'appVersion',
-        'themeMode',
-        'languageCode',
-        'calendarType',
-        'isSignedIn',
-        'hasWidgets',
-        'hasSpecialDays',
-        'weeklyProfilesCount',
-        'tasksCount',
-        'activeFeatures',
-        'openCount',
-        'firstSeenAt',
-        'lastActiveAt'
-      ];
-      let requiredFields = [
-        'deviceId',
-        'platform',
-        'appVersion',
-        'lastActiveAt'
-      ];
-      return hasOnlyAllowedFields(allowedFields) &&
-        hasRequiredFields(requiredFields) &&
-        data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 80 &&
-        data.platform is string && data.platform in ['Android', 'iOS', 'Web', 'Windows', 'macOS', 'Linux', 'Other'] &&
-        data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
-        (!('themeMode' in data) || data.themeMode in ['system', 'light', 'dark']) &&
-        (!('languageCode' in data) || data.languageCode in ['ar', 'en']) &&
-        (!('calendarType' in data) || data.calendarType in ['gregorian', 'hijri', 'both']) &&
-        (!('isSignedIn' in data) || data.isSignedIn is bool) &&
-        (!('hasWidgets' in data) || data.hasWidgets is bool) &&
-        (!('hasSpecialDays' in data) || data.hasSpecialDays is bool) &&
-        (!('weeklyProfilesCount' in data) ||
-          (data.weeklyProfilesCount is int && data.weeklyProfilesCount >= 0 && data.weeklyProfilesCount <= 100)) &&
-        (!('tasksCount' in data) ||
-          (data.tasksCount is int && data.tasksCount >= 0 && data.tasksCount <= 5000)) &&
-        (!('activeFeatures' in data) ||
-          (data.activeFeatures is list && data.activeFeatures.size() <= 20)) &&
-        (!('openCount' in data) ||
-          (data.openCount is int && data.openCount >= 0 && data.openCount <= 1000000)) &&
-        (!('firstSeenAt' in data) || isValidTimestampOrDateString(data.firstSeenAt)) &&
-        isValidTimestampOrDateString(data.lastActiveAt);
-    }
-
-    // ===============================================================
-    // Collection Rules
+    // Collection Rules (with locally-scoped domain validators)
     // ===============================================================
 
     match /users/{userId} {
+      // Validate user settings map (explicitly blocks API keys, endpoints & device-local sound keys)
+      function isValidUserSettings(settings) {
+        let forbiddenKeys = [
+          'geminiApiKey',
+          'openaiApiKey',
+          'apiKeys',
+          'customEndpoints',
+          'customSoundUri',
+          'customSoundName',
+          'customPrayerSoundUri',
+          'customPrayerSoundName'
+        ];
+        let allowedSettingsKeys = [
+          'activeAiProvider',
+          'providerModels',
+          'prayerConfigs',
+          'isRamadanModeEnabled',
+          'themeMode',
+          'calculationMethod',
+          'confirmDeleteTasks',
+          'locale',
+          'languageCode',
+          'autoShowWhatsNew',
+          'notificationsEnabled',
+          'prayerNotificationsEnabled',
+          'taskStartNotificationsEnabled',
+          'taskEndConfirmationEnabled',
+          'reminderMinutesBefore',
+          'respectSleepQuietHours',
+          'notificationSoundMode',
+          'prayerSoundMode',
+          'prayerAlertTimingMode',
+          'extraWorshipReminders',
+          'manualActiveRoutineId',
+          'calendarType',
+          'hijriOffsetDays',
+          'hijriAutoAdjust',
+          'reminderOffsetsMinutes',
+          'reducedEffectsMode'
+        ];
+        return settings is map &&
+          !settings.keys().hasAny(forbiddenKeys) &&
+          settings.keys().hasOnly(allowedSettingsKeys) &&
+          settings.keys().size() <= 36 &&
+          (!('activeAiProvider' in settings) ||
+            (settings.activeAiProvider is string && settings.activeAiProvider.size() <= 50)) &&
+          (!('providerModels' in settings) ||
+            (settings.providerModels is map && settings.providerModels.keys().size() <= 20)) &&
+          (!('prayerConfigs' in settings) ||
+            (settings.prayerConfigs is map && settings.prayerConfigs.keys().size() <= 10)) &&
+          (!('isRamadanModeEnabled' in settings) ||
+            settings.isRamadanModeEnabled is bool) &&
+          (!('themeMode' in settings) ||
+            settings.themeMode in ['system', 'light', 'dark']) &&
+          (!('calculationMethod' in settings) ||
+            (settings.calculationMethod is string && settings.calculationMethod.size() <= 50)) &&
+          (!('confirmDeleteTasks' in settings) ||
+            settings.confirmDeleteTasks is bool) &&
+          (!('locale' in settings) ||
+            (settings.locale is string && settings.locale.size() <= 16)) &&
+          (!('languageCode' in settings) ||
+            (settings.languageCode is string && settings.languageCode.size() <= 16)) &&
+          (!('autoShowWhatsNew' in settings) ||
+            settings.autoShowWhatsNew is bool) &&
+          (!('notificationsEnabled' in settings) ||
+            settings.notificationsEnabled is bool) &&
+          (!('prayerNotificationsEnabled' in settings) ||
+            settings.prayerNotificationsEnabled is bool) &&
+          (!('taskStartNotificationsEnabled' in settings) ||
+            settings.taskStartNotificationsEnabled is bool) &&
+          (!('taskEndConfirmationEnabled' in settings) ||
+            settings.taskEndConfirmationEnabled is bool) &&
+          (!('reminderMinutesBefore' in settings) ||
+            (settings.reminderMinutesBefore is int && settings.reminderMinutesBefore >= 0 && settings.reminderMinutesBefore <= 60)) &&
+          (!('respectSleepQuietHours' in settings) ||
+            settings.respectSleepQuietHours is bool) &&
+          (!('notificationSoundMode' in settings) ||
+            (settings.notificationSoundMode is string && settings.notificationSoundMode in ['default', 'silent', 'custom'])) &&
+          (!('prayerSoundMode' in settings) ||
+            (settings.prayerSoundMode is string && settings.prayerSoundMode in ['adhan_classic', 'adhan_melodic', 'same', 'custom'])) &&
+          (!('prayerAlertTimingMode' in settings) ||
+            (settings.prayerAlertTimingMode is string && settings.prayerAlertTimingMode in ['actual', 'configured', 'both'])) &&
+          (!('extraWorshipReminders' in settings) ||
+            (settings.extraWorshipReminders is list && settings.extraWorshipReminders.size() <= 15)) &&
+          (!('manualActiveRoutineId' in settings) || settings.manualActiveRoutineId == null ||
+            (settings.manualActiveRoutineId is string && settings.manualActiveRoutineId.size() <= 80)) &&
+          (!('calendarType' in settings) ||
+            settings.calendarType in ['gregorian', 'hijri', 'both']) &&
+          (!('hijriOffsetDays' in settings) ||
+            (settings.hijriOffsetDays is int && settings.hijriOffsetDays >= -2 && settings.hijriOffsetDays <= 2)) &&
+          (!('hijriAutoAdjust' in settings) ||
+            settings.hijriAutoAdjust is bool) &&
+          (!('reminderOffsetsMinutes' in settings) ||
+            (settings.reminderOffsetsMinutes is list && settings.reminderOffsetsMinutes.size() <= 10)) &&
+          (!('reducedEffectsMode' in settings) ||
+            settings.reducedEffectsMode is bool);
+      }
+
+      // Validate tour/onboarding state map
+      function isValidTourState(tourState) {
+        let allowedTourKeys = [
+          'onboardingSeen',
+          'lastSeenVersion',
+          'completedTours'
+        ];
+        return tourState is map &&
+          tourState.keys().hasOnly(allowedTourKeys) &&
+          (!('onboardingSeen' in tourState) || tourState.onboardingSeen is bool) &&
+          (!('lastSeenVersion' in tourState) || tourState.lastSeenVersion == null ||
+            (tourState.lastSeenVersion is string && tourState.lastSeenVersion.size() <= 32)) &&
+          (!('completedTours' in tourState) ||
+            (tourState.completedTours is list && tourState.completedTours.size() <= 50));
+      }
+
+      // Validate /users/{userId} profile & sync metadata document
+      function isValidUserProfile(data) {
+        let allowedFields = [
+          'uid',
+          'displayName',
+          'email',
+          'avatarIndex',
+          'customAvatarBase64',
+          'bio',
+          'settings',
+          'tourState',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion',
+          'lastSyncAt',
+          'lastSyncDevice'
+        ];
+        let requiredFields = [
+          'displayName',
+          'avatarIndex',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+          data.displayName is string && data.displayName.size() <= 80 &&
+          (!('email' in data) || data.email == null || isValidEmail(data.email)) &&
+          data.avatarIndex is int && data.avatarIndex >= 0 && data.avatarIndex <= 49 &&
+          (!('customAvatarBase64' in data) || data.customAvatarBase64 == null ||
+            (data.customAvatarBase64 is string && data.customAvatarBase64.size() <= 120000)) &&
+          (!('bio' in data) || data.bio == null ||
+            (data.bio is string && data.bio.size() <= 160)) &&
+          (!('settings' in data) || data.settings == null || isValidUserSettings(data.settings)) &&
+          (!('tourState' in data) || data.tourState == null || isValidTourState(data.tourState)) &&
+          (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+          isValidTimestampOrDateString(data.updatedAt) &&
+          data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100 &&
+          (!('lastSyncAt' in data) || data.lastSyncAt == null || isValidTimestampOrDateString(data.lastSyncAt)) &&
+          (!('lastSyncDevice' in data) || data.lastSyncDevice == null ||
+            (data.lastSyncDevice is string && data.lastSyncDevice.size() <= 100));
+      }
+
       allow read: if isOwner(userId);
       allow create: if isOwner(userId) &&
         userId.size() <= 128 &&
         uidUnchanged() &&
-        isValidUserProfile(request.resource.data, userId);
+        isValidUserProfile(request.resource.data);
       allow update: if isOwner(userId) &&
         uidNotModified() &&
         createdAtUnchanged() &&
-        isValidUserProfile(request.resource.data, userId);
+        isValidUserProfile(request.resource.data);
       allow delete: if isOwner(userId);
+    }
 
-      // Owner-only schedules subcollection (tasks, routines, templates, or chunks)
-      match /schedules/{docId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-          docId.size() >= 1 && docId.size() <= 128 &&
-          uidUnchanged() &&
-          isValidScheduleDoc(request.resource.data, userId);
-        allow update: if isOwner(userId) &&
-          docId.size() >= 1 && docId.size() <= 128 &&
-          uidNotModified() &&
-          createdAtUnchanged() &&
-          isValidScheduleDoc(request.resource.data, userId);
-        allow delete: if isOwner(userId);
+    // Owner-only schedules subcollection (tasks, routines, templates, or chunks)
+    // Declared as a sibling match block to keep user-settings validators out of its compilation scope
+    match /users/{userId}/schedules/{docId} {
+      // Validate TaskItem document inside schedules/{docId}
+      function isValidTaskDocument(data) {
+        let allowedFields = [
+          'uid',
+          'id',
+          'title',
+          'description',
+          'startTime',
+          'endTime',
+          'taskType',
+          'weekday',
+          'templateId',
+          'isSleepTime',
+          'prayerReaction',
+          'isFlexible',
+          'isCompleted',
+          'priority',
+          'isContinuation',
+          'originalTaskId',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        let requiredFields = [
+          'uid',
+          'id',
+          'title',
+          'startTime',
+          'endTime',
+          'taskType',
+          'isSleepTime',
+          'prayerReaction',
+          'isFlexible',
+          'isCompleted',
+          'priority',
+          'isContinuation'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.uid is string && data.uid == userId &&
+          data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+          data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+          (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+          isValidTimestampOrDateString(data.startTime) &&
+          isValidTimestampOrDateString(data.endTime) &&
+          data.taskType in ['single_date', 'weekly_routine', 'template', 'ramadan', 'special_day'] &&
+          (!('weekday' in data) || data.weekday == null ||
+            (data.weekday is int && data.weekday >= 1 && data.weekday <= 7)) &&
+          (!('templateId' in data) || data.templateId == null ||
+            (data.templateId is string && data.templateId.size() <= 128)) &&
+          data.isSleepTime is bool &&
+          data.prayerReaction in ['shift', 'pause', 'cancel'] &&
+          data.isFlexible is bool &&
+          data.isCompleted is bool &&
+          data.priority is int && data.priority >= 0 && data.priority <= 10 &&
+          data.isContinuation is bool &&
+          (!('originalTaskId' in data) || data.originalTaskId == null ||
+            (data.originalTaskId is string && data.originalTaskId.size() <= 128)) &&
+          (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+          (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
+          (!('schemaVersion' in data) ||
+            (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
       }
 
-      // Owner-only sync_chunks subcollection (chunked tasks, routines, and templates)
-      match /sync_chunks/{chunkId} {
-        allow read: if isOwner(userId);
-        allow create: if isOwner(userId) &&
-          chunkId.size() >= 1 && chunkId.size() <= 128 &&
-          uidUnchanged() &&
-          isValidSyncChunk(request.resource.data, userId);
-        allow update: if isOwner(userId) &&
-          chunkId.size() >= 1 && chunkId.size() <= 128 &&
-          uidNotModified() &&
-          createdAtUnchanged() &&
-          isValidSyncChunk(request.resource.data, userId);
-        allow delete: if isOwner(userId);
+      // Validate ScheduleTemplate document inside schedules/{docId}
+      function isValidTemplateDocument(data) {
+        let allowedFields = [
+          'uid',
+          'id',
+          'name',
+          'type',
+          'startDate',
+          'endDate',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        let requiredFields = [
+          'uid',
+          'id',
+          'name',
+          'type'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.uid is string && data.uid == userId &&
+          data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+          data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+          data.type in ['ramadan', 'custom_date_range', 'weekly', 'template'] &&
+          (!('startDate' in data) || data.startDate == null || isValidTimestampOrDateString(data.startDate)) &&
+          (!('endDate' in data) || data.endDate == null || isValidTimestampOrDateString(data.endDate)) &&
+          (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+          (!('updatedAt' in data) || isValidTimestampOrDateString(data.updatedAt)) &&
+          (!('schemaVersion' in data) ||
+            (data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100));
       }
+
+      // Validate schedule chunk document inside schedules/{docId}
+      function isValidScheduleChunk(data) {
+        let allowedFields = [
+          'uid',
+          'chunkType',
+          'chunkIndex',
+          'totalChunks',
+          'items',
+          'payload',
+          'checksum',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        let requiredFields = [
+          'uid',
+          'chunkType',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.uid is string && data.uid == userId &&
+          data.chunkType in [
+            'tasks',
+            'routines',
+            'templates',
+            'single_date',
+            'weekly_routine',
+            'weekly_profiles',
+            'ramadan',
+            'special_day',
+            'special_days',
+            'task_completions',
+            'side_goals',
+            'schedule',
+            'ai_chat'
+          ] &&
+          (!('chunkIndex' in data) ||
+            (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 1000)) &&
+          (!('totalChunks' in data) ||
+            (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 1000)) &&
+          (('items' in data) || ('payload' in data)) &&
+          (!('items' in data) || (data.items is list && data.items.size() <= 500)) &&
+          (!('payload' in data) || (data.payload is string && data.payload.size() <= 250000)) &&
+          (!('checksum' in data) || data.checksum == null ||
+            (data.checksum is string && data.checksum.size() <= 128)) &&
+          (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+          isValidTimestampOrDateString(data.updatedAt) &&
+          data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100;
+      }
+
+      // Validate /users/{userId}/schedules/{docId} (task, template, or schedule chunk)
+      function isValidScheduleDoc(data) {
+        return isValidTaskDocument(data) ||
+          isValidTemplateDocument(data) ||
+          isValidScheduleChunk(data);
+      }
+
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        docId.size() >= 1 && docId.size() <= 128 &&
+        uidUnchanged() &&
+        isValidScheduleDoc(request.resource.data);
+      allow update: if isOwner(userId) &&
+        docId.size() >= 1 && docId.size() <= 128 &&
+        uidNotModified() &&
+        createdAtUnchanged() &&
+        isValidScheduleDoc(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
+    // Owner-only sync_chunks subcollection (chunked tasks, routines, templates, side goals, etc.)
+    match /users/{userId}/sync_chunks/{chunkId} {
+      // Validate chunked sync document
+      function isValidSyncChunk(data) {
+        let allowedFields = [
+          'uid',
+          'chunkType',
+          'chunkIndex',
+          'totalChunks',
+          'items',
+          'payload',
+          'checksum',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        let requiredFields = [
+          'uid',
+          'chunkType',
+          'updatedAt',
+          'schemaVersion'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.uid is string && data.uid == userId &&
+          data.chunkType in [
+            'tasks',
+            'routines',
+            'templates',
+            'single_date',
+            'weekly_routine',
+            'weekly_profiles',
+            'ramadan',
+            'special_day',
+            'special_days',
+            'task_completions',
+            'side_goals',
+            'schedule',
+            'ai_chat'
+          ] &&
+          (!('chunkIndex' in data) ||
+            (data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 1000)) &&
+          (!('totalChunks' in data) ||
+            (data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 1000)) &&
+          (('items' in data) || ('payload' in data)) &&
+          (!('items' in data) || (data.items is list && data.items.size() <= 500)) &&
+          (!('payload' in data) || (data.payload is string && data.payload.size() <= 250000)) &&
+          (!('checksum' in data) || data.checksum == null ||
+            (data.checksum is string && data.checksum.size() <= 128)) &&
+          (!('createdAt' in data) || isValidTimestampOrDateString(data.createdAt)) &&
+          isValidTimestampOrDateString(data.updatedAt) &&
+          data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 100;
+      }
+
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        chunkId.size() >= 1 && chunkId.size() <= 128 &&
+        uidUnchanged() &&
+        isValidSyncChunk(request.resource.data);
+      allow update: if isOwner(userId) &&
+        chunkId.size() >= 1 && chunkId.size() <= 128 &&
+        uidNotModified() &&
+        createdAtUnchanged() &&
+        isValidSyncChunk(request.resource.data);
+      allow delete: if isOwner(userId);
     }
 
     // Top-level feedback collection for user bug reports, feature suggestions, and improvements
     match /feedback/{reportId} {
+      // Validate optional feedback attachments (up to 3 compressed base64 image strings)
+      function isValidFeedbackAttachments(attachments) {
+        return attachments is list &&
+          attachments.size() <= 3 &&
+          (attachments.size() < 1 || (attachments[0] is string && attachments[0].size() <= 240000)) &&
+          (attachments.size() < 2 || (attachments[1] is string && attachments[1].size() <= 240000)) &&
+          (attachments.size() < 3 || (attachments[2] is string && attachments[2].size() <= 240000));
+      }
+
+      // Shared base schema validator for /feedback/{reportId}
+      function isValidFeedbackBaseFields(data) {
+        let allowedFields = [
+          'type',
+          'title',
+          'message',
+          'contactEmail',
+          'uid',
+          'displayName',
+          'appVersion',
+          'platform',
+          'locale',
+          'themeMode',
+          'attachments',
+          'videoUrl',
+          'status',
+          'adminReply',
+          'createdAt',
+          'updatedAt'
+        ];
+        let requiredFields = [
+          'type',
+          'title',
+          'message',
+          'status',
+          'createdAt'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.type is string &&
+          data.type in ['bug', 'feature', 'improvement', 'other'] &&
+          data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+          data.message is string && data.message.size() >= 5 && data.message.size() <= 4000 &&
+          (!('contactEmail' in data) || data.contactEmail == null || isValidEmail(data.contactEmail)) &&
+          (!('displayName' in data) || data.displayName == null ||
+            (data.displayName is string && data.displayName.size() <= 80)) &&
+          (!('appVersion' in data) || data.appVersion == null ||
+            (data.appVersion is string && data.appVersion.size() <= 32)) &&
+          (!('platform' in data) || data.platform == null ||
+            (data.platform is string && data.platform.size() <= 32)) &&
+          (!('locale' in data) || data.locale == null ||
+            (data.locale is string && data.locale.size() <= 16)) &&
+          (!('themeMode' in data) || data.themeMode == null ||
+            (data.themeMode is string && data.themeMode.size() <= 16)) &&
+          (!('attachments' in data) || data.attachments == null ||
+            isValidFeedbackAttachments(data.attachments)) &&
+          (!('videoUrl' in data) || data.videoUrl == null ||
+            (data.videoUrl is string && data.videoUrl.size() <= 500)) &&
+          isValidTimestampOrDateString(data.createdAt) &&
+          (!('updatedAt' in data) || data.updatedAt == null || isValidTimestampOrDateString(data.updatedAt));
+      }
+
+      // Validate /feedback/{reportId} on create (guests or authenticated users)
+      function isValidFeedbackCreate(data) {
+        return isValidFeedbackBaseFields(data) &&
+          (!('uid' in data) || data.uid == null ||
+            (isAuthenticated() && data.uid is string && data.uid == request.auth.uid)) &&
+          data.status == 'new' &&
+          (!('adminReply' in data) || data.adminReply == null);
+      }
+
+      // Validate /feedback/{reportId} on admin update (triage, status, reply)
+      function isValidFeedbackAdminUpdate(data) {
+        return isValidFeedbackBaseFields(data) &&
+          createdAtUnchanged() &&
+          (((!('uid' in resource.data) || resource.data.uid == null) &&
+              (!('uid' in data) || data.uid == null)) ||
+            ('uid' in resource.data && resource.data.uid != null &&
+              'uid' in data && data.uid == resource.data.uid)) &&
+          (!('uid' in data) || data.uid == null ||
+            (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
+          data.status is string &&
+          data.status in ['new', 'reviewed', 'resolved', 'closed'] &&
+          (!('adminReply' in data) || data.adminReply == null ||
+            (data.adminReply is string && data.adminReply.size() <= 1500));
+      }
+
       allow create: if reportId.size() >= 1 && reportId.size() <= 128 &&
         isValidFeedbackCreate(request.resource.data);
       allow read: if isAdmin() ||
@@ -684,6 +703,54 @@ service cloud.firestore {
 
     // Top-level anonymous, privacy-safe app usage analytics collection (no PII or task contents)
     match /analytics_devices/{deviceId} {
+      // Validate /analytics_devices/{deviceId} anonymous, privacy-safe usage analytics
+      function isValidAnalyticsDevice(data) {
+        let allowedFields = [
+          'deviceId',
+          'platform',
+          'appVersion',
+          'themeMode',
+          'languageCode',
+          'calendarType',
+          'isSignedIn',
+          'hasWidgets',
+          'hasSpecialDays',
+          'weeklyProfilesCount',
+          'tasksCount',
+          'activeFeatures',
+          'openCount',
+          'firstSeenAt',
+          'lastActiveAt'
+        ];
+        let requiredFields = [
+          'deviceId',
+          'platform',
+          'appVersion',
+          'lastActiveAt'
+        ];
+        return hasOnlyAllowedFields(allowedFields) &&
+          hasRequiredFields(requiredFields) &&
+          data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 80 &&
+          data.platform is string && data.platform in ['Android', 'iOS', 'Web', 'Windows', 'macOS', 'Linux', 'Other'] &&
+          data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32 &&
+          (!('themeMode' in data) || data.themeMode in ['system', 'light', 'dark']) &&
+          (!('languageCode' in data) || data.languageCode in ['ar', 'en']) &&
+          (!('calendarType' in data) || data.calendarType in ['gregorian', 'hijri', 'both']) &&
+          (!('isSignedIn' in data) || data.isSignedIn is bool) &&
+          (!('hasWidgets' in data) || data.hasWidgets is bool) &&
+          (!('hasSpecialDays' in data) || data.hasSpecialDays is bool) &&
+          (!('weeklyProfilesCount' in data) ||
+            (data.weeklyProfilesCount is int && data.weeklyProfilesCount >= 0 && data.weeklyProfilesCount <= 100)) &&
+          (!('tasksCount' in data) ||
+            (data.tasksCount is int && data.tasksCount >= 0 && data.tasksCount <= 5000)) &&
+          (!('activeFeatures' in data) ||
+            (data.activeFeatures is list && data.activeFeatures.size() <= 20)) &&
+          (!('openCount' in data) ||
+            (data.openCount is int && data.openCount >= 0 && data.openCount <= 1000000)) &&
+          (!('firstSeenAt' in data) || isValidTimestampOrDateString(data.firstSeenAt)) &&
+          isValidTimestampOrDateString(data.lastActiveAt);
+      }
+
       allow create: if deviceId.size() >= 8 && deviceId.size() <= 80 &&
         request.resource.data.deviceId == deviceId &&
         isValidAnalyticsDevice(request.resource.data);

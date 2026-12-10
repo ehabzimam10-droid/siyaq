@@ -59,13 +59,20 @@ class _SettingsSubScaffoldState extends State<_SettingsSubScaffold> {
           ),
         ),
         body: SafeArea(
+          top: false,
+          bottom: false,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
               child: ListView(
                 controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  MediaQuery.of(context).padding.top + 92,
+                  16,
+                  40,
+                ),
                 children: widget.children,
               ),
             ),
@@ -85,8 +92,13 @@ Widget _subNavTile({
   required VoidCallback onTap,
   required bool isDark,
 }) {
-  return ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 4.0),
+  return Material(
+    color: Colors.transparent,
+    borderRadius: BorderRadius.circular(16),
+    clipBehavior: Clip.antiAlias,
+    child: ListTile(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 4.0),
     leading: Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
@@ -119,6 +131,7 @@ Widget _subNavTile({
       color: isDark ? Colors.white38 : const Color(0xFF94A3B8),
     ),
     onTap: onTap,
+    ),
   );
 }
 

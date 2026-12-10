@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/localization/l10n_ext.dart';
+import '../../../core/models/worship_reminder.dart';
 import '../../../core/services/app_analytics_service.dart';
 import '../../../core/services/meeqaf_native_bridge.dart';
 import '../../../core/services/notification_service.dart';
@@ -238,6 +240,163 @@ class _NotificationsSettingsScreenState
     }
   }
 
+  Future<void> _pickCustomAdhanAudio() async {
+    final isAr = context.isArabic;
+    if (!MeeqafNativeBridge.isAndroid) {
+      SiyaqToast.show(
+        context,
+        isAr
+            ? 'اختيار صوت أذان مخصص متاح على تطبيق الأندرويد.'
+            : 'Custom Adhan audio selection is available on Android.',
+        type: SiyaqToastType.info,
+      );
+      return;
+    }
+    final picked = await MeeqafNativeBridge.pickDeviceAudioFile();
+    if (picked != null && mounted) {
+      await ref.read(settingsProvider.notifier).setCustomPrayerSound(
+            uri: picked.uri,
+            name: picked.name,
+          );
+      if (mounted) {
+        SiyaqToast.show(
+          context,
+          isAr
+              ? 'تم اعتماد صوت الأذان: ${picked.name}'
+              : 'Adhan sound set to: ${picked.name}',
+          type: SiyaqToastType.success,
+        );
+      }
+    }
+  }
+
+  Future<void> _pickWorshipTime(WorshipReminder item) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: item.hour, minute: item.minute),
+    );
+    if (picked != null && mounted) {
+      await ref.read(settingsProvider.notifier).upsertWorshipReminder(
+            item.copyWith(
+              hour: picked.hour,
+              minute: picked.minute,
+              enabled: true,
+            ),
+          );
+    }
+  }
+
+  Future<void> _showAddCustomWorshipDialog() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isAr = context.isArabic;
+    final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
+    final titleCtrl = TextEditingController();
+    TimeOfDay selectedTime = const TimeOfDay(hour: 22, minute: 30);
+
+    final created = await showDialog<WorshipReminder>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (dCtx, setDState) => AlertDialog(
+          backgroundColor: isDark ? const Color(0xFF1E293B) : Colors.white,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+          title: Text(
+            isAr ? 'إضافة تنبيه عبادة جديد' : 'Add Worship Reminder',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 16,
+              color: isDark ? Colors.white : const Color(0xFF0F172A),
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                autofocus: true,
+                maxLength: 50,
+                style: TextStyle(
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+                decoration: InputDecoration(
+                  labelText: isAr ? 'اسم العبادة' : 'Worship Name',
+                  hintText: isAr
+                      ? 'مثال: ورد القرآن، قيام الليل، صلاة الوتر...'
+                      : 'e.g. Witr, Qiyam, Quran reading...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final t = await showTimePicker(
+                    context: dCtx,
+                    initialTime: selectedTime,
+                  );
+                  if (t != null) {
+                    setDState(() => selectedTime = t);
+                  }
+                },
+                icon: Icon(Icons.access_time_rounded, color: accent),
+                label: Text(
+                  '${isAr ? 'الوقت:' : 'Time:'} ${selectedTime.format(dCtx)}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : const Color(0xFF0F172A),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(isAr ? 'إلغاء' : 'Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor:
+                    isDark ? const Color(0xFF0F172A) : Colors.white,
+              ),
+              onPressed: () {
+                final clean = titleCtrl.text.trim();
+                if (clean.isEmpty) return;
+                Navigator.pop(
+                  ctx,
+                  WorshipReminder(
+                    id: 'custom_${const Uuid().v4().substring(0, 8)}',
+                    title: clean,
+                    hour: selectedTime.hour,
+                    minute: selectedTime.minute,
+                    enabled: true,
+                    iconKey: 'custom',
+                    isCustom: true,
+                  ),
+                );
+              },
+              child: Text(isAr ? 'إضافة' : 'Add'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+
+    if (created != null && mounted) {
+      await ref.read(settingsProvider.notifier).upsertWorshipReminder(created);
+      if (mounted) {
+        SiyaqToast.show(
+          context,
+          isAr ? 'تمت إضافة تذكير «${created.title}» ✨' : 'Added "${created.title}" ✨',
+          type: SiyaqToastType.success,
+        );
+      }
+    }
+  }
+
   Future<void> _pinWidget(String type) async {
     final isAr = context.isArabic;
     if (!MeeqafNativeBridge.isAndroid) {
@@ -295,13 +454,20 @@ class _NotificationsSettingsScreenState
           ),
         ),
         body: SafeArea(
+          top: false,
+          bottom: false,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
               child: ListView(
                 controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 48),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  MediaQuery.of(context).padding.top + 92,
+                  16,
+                  48,
+                ),
                 children: [
                   // 1. Master Notification Control + Instant Test
                   SolariumGlassContainer(
@@ -654,6 +820,316 @@ class _NotificationsSettingsScreenState
                               ),
                               onChanged: notifier.setRespectSleepQuietHours,
                             ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // 2b. Advanced Prayer Adhan Sound, Alert Timing & Extra Worship Reminders
+                  Opacity(
+                    opacity: settings.notificationsEnabled ? 1.0 : 0.5,
+                    child: IgnorePointer(
+                      ignoring: !settings.notificationsEnabled,
+                      child: SolariumGlassContainer(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(Icons.mosque_rounded,
+                                    color: accent, size: 21),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    isAr
+                                        ? 'تخصيص تنبيهات الصلاة والأذان والعبادات'
+                                        : 'Prayer Adhan, Timing & Worship Alerts',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 14.5,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              isAr
+                                  ? 'صوت الأذان عند دخول وقت الصلاة'
+                                  : 'Adhan Sound at Prayer Time',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _adhanChoiceChip(
+                                  label: isAr ? 'أذان كلاسيكي' : 'Classic Adhan',
+                                  selected: settings.prayerSoundMode ==
+                                      'adhan_classic',
+                                  accent: accent,
+                                  isDark: isDark,
+                                  onSelect: () => notifier
+                                      .setPrayerSoundMode('adhan_classic'),
+                                  onPreview: () => MeeqafNativeBridge
+                                      .previewRawSound('adhan_classic'),
+                                ),
+                                _adhanChoiceChip(
+                                  label: isAr ? 'أذان نديّ' : 'Melodic Adhan',
+                                  selected: settings.prayerSoundMode ==
+                                      'adhan_melodic',
+                                  accent: accent,
+                                  isDark: isDark,
+                                  onSelect: () => notifier
+                                      .setPrayerSoundMode('adhan_melodic'),
+                                  onPreview: () => MeeqafNativeBridge
+                                      .previewRawSound('adhan_melodic'),
+                                ),
+                                ChoiceChip(
+                                  label: Text(
+                                    isAr ? 'نفس صوت المهام' : 'Same as tasks',
+                                  ),
+                                  selected: settings.prayerSoundMode == 'same',
+                                  selectedColor: accent.withValues(
+                                    alpha: isDark ? 0.3 : 0.22,
+                                  ),
+                                  onSelected: (_) =>
+                                      notifier.setPrayerSoundMode('same'),
+                                ),
+                                _adhanChoiceChip(
+                                  label: settings.prayerSoundMode == 'custom' &&
+                                          settings.customPrayerSoundName != null
+                                      ? settings.customPrayerSoundName!
+                                      : (isAr
+                                          ? 'أذان من جهازك'
+                                          : 'Custom Adhan'),
+                                  selected: settings.prayerSoundMode == 'custom',
+                                  accent: teal,
+                                  isDark: isDark,
+                                  onSelect: _pickCustomAdhanAudio,
+                                  onPreview:
+                                      settings.customPrayerSoundUri != null
+                                          ? () => MeeqafNativeBridge.previewSound(
+                                              settings.customPrayerSoundUri)
+                                          : null,
+                                ),
+                              ],
+                            ),
+                            Divider(
+                              height: 24,
+                              color: isDark
+                                  ? Colors.white12
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            Text(
+                              isAr
+                                  ? 'توقيت تنبيه الصلاة'
+                                  : 'Prayer Alert Timing',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: isDark
+                                    ? Colors.white
+                                    : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isAr
+                                  ? 'اختر هل يُنبّهك عند وقت الأذان الفعلي، أو عند بداية وقت الصلاة الذي خصّصته في إعدادات الصلوات، أو الاثنين معاً.'
+                                  : 'Choose alerts at actual Adhan, your manually offset prayer start time, or both.',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark
+                                    ? Colors.white60
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                ChoiceChip(
+                                  label: Text(
+                                    isAr ? 'الوقت الفعلي للأذان' : 'Actual Adhan',
+                                  ),
+                                  selected:
+                                      settings.prayerAlertTimingMode == 'actual',
+                                  selectedColor: accent.withValues(
+                                    alpha: isDark ? 0.3 : 0.22,
+                                  ),
+                                  onSelected: (_) => notifier
+                                      .setPrayerAlertTimingMode('actual'),
+                                ),
+                                ChoiceChip(
+                                  label: Text(
+                                    isAr
+                                        ? 'الوقت الذي حددته يدوياً'
+                                        : 'Manual Offset Time',
+                                  ),
+                                  selected: settings.prayerAlertTimingMode ==
+                                      'configured',
+                                  selectedColor: accent.withValues(
+                                    alpha: isDark ? 0.3 : 0.22,
+                                  ),
+                                  onSelected: (_) => notifier
+                                      .setPrayerAlertTimingMode('configured'),
+                                ),
+                                ChoiceChip(
+                                  label: Text(
+                                    isAr ? 'الاثنين معاً' : 'Both Times',
+                                  ),
+                                  selected:
+                                      settings.prayerAlertTimingMode == 'both',
+                                  selectedColor: teal.withValues(
+                                    alpha: isDark ? 0.3 : 0.22,
+                                  ),
+                                  onSelected: (_) =>
+                                      notifier.setPrayerAlertTimingMode('both'),
+                                ),
+                              ],
+                            ),
+                            Divider(
+                              height: 24,
+                              color: isDark
+                                  ? Colors.white12
+                                  : const Color(0xFFE2E8F0),
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    isAr
+                                        ? 'تنبيهات العبادات الإضافية (الوتر، قيام الليل...)'
+                                        : 'Extra Worship Reminders (Witr, Qiyam...)',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.bold,
+                                      color: isDark
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: _showAddCustomWorshipDialog,
+                                  icon: Icon(Icons.add_rounded,
+                                      size: 17, color: teal),
+                                  label: Text(
+                                    isAr ? 'إضافة عبادة' : 'Add',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 12,
+                                      color: teal,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            ...settings.extraWorshipReminders.map((w) {
+                              final tLabel =
+                                  TimeOfDay(hour: w.hour, minute: w.minute)
+                                      .format(context);
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.05)
+                                      : const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(13),
+                                  border: Border.all(
+                                    color: w.enabled
+                                        ? teal.withValues(alpha: 0.45)
+                                        : (isDark
+                                            ? Colors.white12
+                                            : const Color(0xFFE2E8F0)),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.nights_stay_rounded,
+                                      size: 18,
+                                      color: w.enabled ? accent : Colors.grey,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        w.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13,
+                                          color: isDark
+                                              ? Colors.white
+                                              : const Color(0xFF0F172A),
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () => _pickWorshipTime(w),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          tLabel,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.bold,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Switch.adaptive(
+                                      value: w.enabled,
+                                      activeTrackColor: teal,
+                                      onChanged: (val) => notifier
+                                          .toggleWorshipReminder(w.id, val),
+                                    ),
+                                    if (w.isCustom)
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: Colors.redAccent,
+                                        ),
+                                        onPressed: () => notifier
+                                            .removeWorshipReminder(w.id),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }),
                           ],
                         ),
                       ),
@@ -1055,6 +1531,64 @@ class _NotificationsSettingsScreenState
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _adhanChoiceChip({
+    required String label,
+    required bool selected,
+    required Color accent,
+    required bool isDark,
+    required VoidCallback onSelect,
+    VoidCallback? onPreview,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: selected
+            ? accent.withValues(alpha: isDark ? 0.24 : 0.16)
+            : (isDark
+                ? Colors.white.withValues(alpha: 0.05)
+                : const Color(0xFFF8FAFC)),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: selected
+              ? accent
+              : (isDark ? Colors.white12 : const Color(0xFFE2E8F0)),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onSelect,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w500,
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+              ),
+            ),
+          ),
+          if (onPreview != null)
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: onPreview,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  size: 19,
+                  color: accent,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -56,6 +56,14 @@ class MainActivity : FlutterActivity() {
                         previewNotificationSound(uriStr)
                         result.success(true)
                     }
+                    "previewRawSound" -> {
+                        val rawName = call.argument<String>("rawName") ?: ""
+                        if (rawName.isNotEmpty()) {
+                            val resUri = "android.resource://${applicationContext.packageName}/raw/$rawName"
+                            previewNotificationSound(resUri)
+                        }
+                        result.success(true)
+                    }
                     "refreshHomeWidgets" -> {
                         MeeqafWidgetHelper.updateAllWidgets(applicationContext)
                         result.success(true)

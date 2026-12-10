@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/localization/l10n_ext.dart';
 import '../../../core/services/app_analytics_service.dart';
 import '../../../core/theme/colors.dart';
@@ -28,6 +30,8 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
   final _titleController = TextEditingController();
   final _messageController = TextEditingController();
   final _emailController = TextEditingController();
+  final _videoUrlController = TextEditingController();
+  final List<String> _attachedImagesBase64 = [];
 
   String _selectedType = 'bug';
   bool _isSubmitting = false;
@@ -67,6 +71,7 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
     _titleController.dispose();
     _messageController.dispose();
     _emailController.dispose();
+    _videoUrlController.dispose();
     _tabController?.dispose();
     super.dispose();
   }
@@ -141,10 +146,14 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
         displayName: profile.displayName,
         locale: settings.languageCode,
         themeMode: settings.themeMode,
+        attachments: List<String>.from(_attachedImagesBase64),
+        videoUrl: _videoUrlController.text.trim(),
       );
       if (!mounted) return;
       _titleController.clear();
       _messageController.clear();
+      _videoUrlController.clear();
+      setState(() => _attachedImagesBase64.clear());
       SiyaqToast.show(
         context,
         isAr
@@ -314,6 +323,79 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
     replyCtrl.dispose();
   }
 
+  Future<void> _pickFeedbackImage() async {
+    final isAr = context.isArabic;
+    if (_attachedImagesBase64.length >= 3) {
+      SiyaqToast.show(
+        context,
+        isAr ? 'الحد الأقصى 3 صور لكل بلاغ' : 'Maximum 3 images per report',
+        type: SiyaqToastType.info,
+      );
+      return;
+    }
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 900,
+        maxHeight: 900,
+        imageQuality: 65,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final encoded = base64Encode(bytes);
+      if (encoded.length > 235000) {
+        if (!mounted) return;
+        SiyaqToast.show(
+          context,
+          isAr
+              ? 'حجم الصورة كبير جداً — اختر لقطة شاشة أصغر'
+              : 'Image is too large — please pick a smaller screenshot',
+          type: SiyaqToastType.warning,
+        );
+        return;
+      }
+      if (mounted) {
+        setState(() => _attachedImagesBase64.add(encoded));
+      }
+    } catch (_) {
+      if (!mounted) return;
+      SiyaqToast.show(
+        context,
+        isAr ? 'تعذر اختيار الصورة حالياً' : 'Could not pick image right now',
+        type: SiyaqToastType.error,
+      );
+    }
+  }
+
+  void _openImageViewer(String b64) {
+    try {
+      final bytes = base64Decode(b64);
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => Dialog(
+          backgroundColor: Colors.black87,
+          insetPadding: const EdgeInsets.all(16),
+          child: Stack(
+            children: [
+              InteractiveViewer(
+                child: Center(child: Image.memory(bytes, fit: BoxFit.contain)),
+              ),
+              Positioned(
+                top: 8,
+                right: 8,
+                child: IconButton(
+                  icon: const Icon(Icons.close_rounded, color: Colors.white),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -334,16 +416,22 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
           ),
         ),
         body: SafeArea(
+          top: false,
+          bottom: false,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 900),
               child: _isAdmin && _tabController != null
-                  ? Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                          child: TabBar(
+                  ? Padding(
+                      padding: EdgeInsets.only(
+                        top: MediaQuery.of(context).padding.top + 84,
+                      ),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                            child: TabBar(
                             controller: _tabController,
                             indicatorColor: isDark
                                 ? SiyaqColors.accentGold
@@ -380,8 +468,9 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
                           ),
                         ),
                       ],
+                    ),
                     )
-                  : _buildSubmitTab(isDark, isAr),
+                  : _buildSubmitTab(isDark, isAr, includeTopInset: true),
             ),
           ),
         ),
@@ -389,12 +478,21 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
     );
   }
 
-  Widget _buildSubmitTab(bool isDark, bool isAr) {
+  Widget _buildSubmitTab(
+    bool isDark,
+    bool isAr, {
+    bool includeTopInset = false,
+  }) {
     final accent = isDark ? SiyaqColors.accentGold : const Color(0xFFD97706);
 
     return ListView(
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 40),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        includeTopInset ? MediaQuery.of(context).padding.top + 92 : 14,
+        16,
+        40,
+      ),
       children: [
         SolariumGlassContainer(
           padding: const EdgeInsets.all(18),
@@ -541,6 +639,96 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
                   ),
                 ),
               ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _videoUrlController,
+                keyboardType: TextInputType.url,
+                style: TextStyle(
+                  color: isDark ? Colors.white : const Color(0xFF0F172A),
+                ),
+                decoration: InputDecoration(
+                  labelText: isAr
+                      ? 'رابط فيديو توضيحي (اختياري)'
+                      : 'Video / Screen Recording Link (Optional)',
+                  hintText: 'https://...',
+                  prefixIcon: const Icon(Icons.videocam_outlined, size: 19),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: accent,
+                      side: BorderSide(color: accent.withValues(alpha: 0.55)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _pickFeedbackImage,
+                    icon: const Icon(Icons.add_photo_alternate_rounded, size: 18),
+                    label: Text(
+                      isAr
+                          ? 'إرفاق صورة (${_attachedImagesBase64.length}/3)'
+                          : 'Attach Screenshot (${_attachedImagesBase64.length}/3)',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_attachedImagesBase64.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(_attachedImagesBase64.length, (i) {
+                    final b64 = _attachedImagesBase64[i];
+                    return Stack(
+                      children: [
+                        GestureDetector(
+                          onTap: () => _openImageViewer(b64),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(
+                              base64Decode(b64),
+                              width: 76,
+                              height: 76,
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          top: 2,
+                          right: 2,
+                          child: GestureDetector(
+                            onTap: () => setState(
+                              () => _attachedImagesBase64.removeAt(i),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.all(2),
+                              decoration: const BoxDecoration(
+                                color: Colors.black87,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  }),
+                ),
+              ],
               const SizedBox(height: 10),
               Text(
                 isAr
@@ -945,6 +1133,41 @@ class _FeedbackScreenState extends ConsumerState<FeedbackScreen>
                 color: isDark ? Colors.white70 : const Color(0xFF334155),
               ),
             ),
+            if (report.attachments.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: report.attachments.map((b64) {
+                  try {
+                    return GestureDetector(
+                      onTap: () => _openImageViewer(b64),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          base64Decode(b64),
+                          width: 68,
+                          height: 68,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    );
+                  } catch (_) {
+                    return const SizedBox.shrink();
+                  }
+                }).toList(),
+              ),
+            ],
+            if (report.videoUrl != null && report.videoUrl!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SelectableText(
+                '🎬 ${report.videoUrl}',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: isDark ? Colors.lightBlueAccent : const Color(0xFF0284C7),
+                ),
+              ),
+            ],
             if (adminMode) ...[
               const SizedBox(height: 8),
               Wrap(

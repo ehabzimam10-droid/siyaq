@@ -3,7 +3,7 @@ import 'tour_models.dart';
 /// Single source of truth for user-facing release notes, update history,
 /// and interactive feature tours. Strictly plain end-user language only.
 class AppReleaseRegistry {
-  static const String currentVersion = '2.3.0';
+  static const String currentVersion = '2.4.0';
 
   /// Stored oldest -> newest internally for chronological stitching.
   static const List<AppReleaseEntry> releasesChronological = [
@@ -291,6 +291,26 @@ class AppReleaseRegistry {
         'Added 3 new Home Screen Widget styles: Prayer Times Only (all 5 prayers), Today Progress & Stats, and Full Daily Agenda (5 widgets total).',
         'Select multiple pre-reminder lead times simultaneously (e.g. 5 min and 10 min) plus add any custom duration (e.g. 7 min).',
         'Major performance & smoothness improvements for tablets and older devices, plus a new Light Performance Mode toggle in General Settings.',
+      ],
+    ),
+    AppReleaseEntry(
+      version: '2.4.0',
+      buildNumber: 13,
+      titleAr: 'الأهداف المرنة وسجل الإنجازات، أصوات الأذان وتنبيهات العبادات، وإرفاق الصور بالبلاغات',
+      titleEn: 'Flexible Goals & Completed Log, Adhan Sounds & Worship Alerts, Feedback Attachments',
+      bulletsAr: [
+        'قسم جديد للأهداف والمهام المرنة (بمدد يومية أو أسبوعية أو شهرية أو سنوية أو مفتوحة بدون وقت) تبقى أمامك حتى تنجزها، مع «سجل الإنجازات» الشامل لكل ما أنجزته سابقاً ومزامنته مع حسابك.',
+        'تطوير إعدادات تنبيهات الصلاة: إضافة أصوات أذان مدمجة مع معاينة فورية أو اختيار أذان خاص من جهازك، وتخييرك بين التنبيه عند وقت الأذان الفعلي أو الوقت الذي حدّدته يدوياً أو الاثنين معاً.',
+        'إضافة تنبيهات للعبادات الإضافية (صلاة الوتر، قيام الليل، الضحى، أذكار الصباح والمساء) مع إمكانية إضافة أي عبادة مخصصة وتعديل وقتها.',
+        'دعم إرفاق الصور (حتى 3 صور) ورابط فيديو توضيحي داخل نموذج البلاغات والاقتراحات.',
+        'توحيد مظهر «الوضع العادي» و«الوضع الخفيف» بين تطبيق الأندرويد والمتصفح بالتطابق، مع تحسين سلاسة الشريط العلوي وتأثيرات الضغط على البطاقات.',
+      ],
+      bulletsEn: [
+        'New Flexible Goals & Unscheduled Tasks hub (open-ended, daily, weekly, monthly, yearly, or custom target date) plus a unified Completed Achievements Log synced across devices.',
+        'Upgraded Prayer Notifications: built-in Adhan sounds with instant preview or pick your own Adhan audio, plus choice of alerting at actual Adhan, your manual offset time, or both.',
+        'Added customizable Extra Worship Reminders (Witr, Qiyam al-Layl, Duha, Morning/Evening Adhkar) plus ability to add any custom worship reminder.',
+        'Support attaching screenshots (up to 3) and optional video links inside the Feedback & Bug Report form.',
+        'Unified Normal Mode and Light Mode visuals identically across Android and Web, with smoother rounded touch ripples and floating header transitions.',
       ],
     ),
   ];

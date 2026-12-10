@@ -49,13 +49,20 @@ class _UpdateHistoryScreenState extends State<UpdateHistoryScreen> {
           ),
         ),
         body: SafeArea(
+          top: false,
+          bottom: false,
           child: Align(
             alignment: Alignment.topCenter,
             child: Container(
               constraints: const BoxConstraints(maxWidth: 900),
               child: ListView(
                 controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  MediaQuery.of(context).padding.top + 92,
+                  16,
+                  36,
+                ),
                 children: [
                   SolariumGlassContainer(
                     padding: const EdgeInsets.all(16),

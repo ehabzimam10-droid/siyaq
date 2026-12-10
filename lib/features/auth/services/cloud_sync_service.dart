@@ -8,12 +8,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/schedule_template.dart';
+import '../../../core/models/side_goal_item.dart';
 import '../../../core/models/special_day_profile.dart';
 import '../../../core/models/task_item.dart';
 import '../../../core/models/weekly_schedule_profile.dart';
 import '../../../core/services/firebase_bootstrap.dart';
 import '../../assistant/providers/ai_chat_provider.dart';
 import '../../dashboard/providers/schedule_provider.dart';
+import '../../goals/providers/side_goals_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../models/user_profile.dart';
 import '../providers/user_profile_provider.dart';
@@ -29,6 +31,7 @@ class CloudSnapshotData {
   final List<SpecialDayProfile> specialDays;
   final Map<String, Map<String, String>> taskCompletions;
   final List<Map<String, String>> aiChatMessages;
+  final List<SideGoalItem> sideGoals;
 
   const CloudSnapshotData({
     required this.exists,
@@ -39,6 +42,7 @@ class CloudSnapshotData {
     this.specialDays = const [],
     this.taskCompletions = const {},
     this.aiChatMessages = const [],
+    this.sideGoals = const [],
   });
 }
 
@@ -152,6 +156,23 @@ class CloudSyncService {
         : merged;
   }
 
+  /// Merges local and cloud flexible side goals cleanly by ID.
+  static List<SideGoalItem> mergeSideGoals(
+    List<SideGoalItem> local,
+    List<SideGoalItem> cloud,
+  ) {
+    final byId = <String, SideGoalItem>{};
+    for (final g in cloud) {
+      byId[g.id] = g;
+    }
+    for (final g in local) {
+      byId.putIfAbsent(g.id, () => g);
+    }
+    final list = byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
   /// Reads the cloud user document and all synced schedule chunks for [uid].
   static Future<CloudSnapshotData> fetchCloudSnapshot(String uid) async {
     if (!FirebaseBootstrap.isReady) {
@@ -169,6 +190,7 @@ class CloudSyncService {
     final specialDays = <SpecialDayProfile>[];
     final taskCompletions = <String, Map<String, String>>{};
     final aiChatMessages = <Map<String, String>>[];
+    final sideGoals = <SideGoalItem>[];
 
     final taskChunks = chunkSnaps.docs
         .where((d) => d.data()['chunkType'] == 'tasks')
@@ -298,6 +320,28 @@ class CloudSyncService {
       }
     }
 
+    final sideGoalChunks = chunkSnaps.docs
+        .where((d) => d.data()['chunkType'] == 'side_goals')
+        .toList();
+
+    for (final doc in sideGoalChunks) {
+      final payload = doc.data()['payload'];
+      if (payload is String && payload.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(payload) as List<dynamic>;
+          for (final item in decoded) {
+            if (item is Map) {
+              final parsed =
+                  SideGoalItem.fromJson(Map<String, dynamic>.from(item));
+              if (parsed.id.isNotEmpty && parsed.title.isNotEmpty) {
+                sideGoals.add(parsed);
+              }
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
     return CloudSnapshotData(
       exists: userSnap.exists ||
           tasks.isNotEmpty ||
@@ -305,7 +349,8 @@ class CloudSyncService {
           weeklyProfiles.isNotEmpty ||
           specialDays.isNotEmpty ||
           taskCompletions.isNotEmpty ||
-          aiChatMessages.isNotEmpty,
+          aiChatMessages.isNotEmpty ||
+          sideGoals.isNotEmpty,
       userDoc: userSnap.data(),
       tasks: tasks,
       templates: templates,
@@ -313,6 +358,7 @@ class CloudSyncService {
       specialDays: specialDays,
       taskCompletions: taskCompletions,
       aiChatMessages: aiChatMessages,
+      sideGoals: sideGoals,
     );
   }
 
@@ -328,6 +374,7 @@ class CloudSyncService {
     List<SpecialDayProfile> specialDays = const [],
     Map<String, Map<String, String>> taskCompletions = const {},
     List<Map<String, String>> aiChatMessages = const [],
+    List<SideGoalItem> sideGoals = const [],
   }) async {
     if (!FirebaseBootstrap.isReady) return;
 
@@ -509,6 +556,21 @@ class CloudSyncService {
     if (!tcExists) tcData['createdAt'] = nowIso;
     batch.set(tcDocRef, tcData, SetOptions(merge: true));
 
+    // Sync flexible side goals chunk
+    final sgDocRef = chunksCol.doc('side_goals_0');
+    final sgExists = existingChunks.docs.any((d) => d.id == 'side_goals_0');
+    final sgData = <String, dynamic>{
+      'uid': uid,
+      'chunkType': 'side_goals',
+      'chunkIndex': 0,
+      'totalChunks': 1,
+      'payload': jsonEncode(sideGoals.map((g) => g.toJson()).toList()),
+      'updatedAt': nowIso,
+      'schemaVersion': _schemaVersion,
+    };
+    if (!sgExists) sgData['createdAt'] = nowIso;
+    batch.set(sgDocRef, sgData, SetOptions(merge: true));
+
     await batch.commit();
   }
 
@@ -608,6 +670,9 @@ class CloudSyncController extends Notifier<SyncStatus> {
               !listEquals(prev.reminderOffsetsMinutes, next.reminderOffsetsMinutes) ||
               prev.respectSleepQuietHours != next.respectSleepQuietHours ||
               prev.notificationSoundMode != next.notificationSoundMode ||
+              prev.prayerSoundMode != next.prayerSoundMode ||
+              prev.prayerAlertTimingMode != next.prayerAlertTimingMode ||
+              prev.extraWorshipReminders != next.extraWorshipReminders ||
               prev.reducedEffectsMode != next.reducedEffectsMode ||
               !mapEquals(prev.providerModels, next.providerModels) ||
               prev.prayerConfigs != next.prayerConfigs)) {
@@ -630,6 +695,13 @@ class CloudSyncController extends Notifier<SyncStatus> {
     ref.listen<List<Map<String, String>>>(aiChatProvider, (prev, next) {
       if (_suppressAutoSync) return;
       if (prev != null && prev.length != next.length) {
+        _scheduleAutoPush();
+      }
+    });
+
+    ref.listen<List<SideGoalItem>>(sideGoalsProvider, (prev, next) {
+      if (_suppressAutoSync) return;
+      if (prev != null && prev != next) {
         _scheduleAutoPush();
       }
     });
@@ -691,6 +763,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
           snap.aiChatMessages,
         );
         await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
+        final mergedGoals = CloudSyncService.mergeSideGoals(
+          ref.read(sideGoalsProvider),
+          snap.sideGoals,
+        );
+        await ref.read(sideGoalsProvider.notifier).replaceAll(mergedGoals);
         await _applyUserMetaFromCloud(snap.userDoc);
       } else {
         await pushNow();
@@ -741,7 +818,16 @@ class CloudSyncController extends Notifier<SyncStatus> {
           );
           await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
         }
-        if (localTotal > 0 || ref.read(aiChatProvider).isNotEmpty) {
+        if (snap.sideGoals.isNotEmpty) {
+          final mergedGoals = CloudSyncService.mergeSideGoals(
+            ref.read(sideGoalsProvider),
+            snap.sideGoals,
+          );
+          await ref.read(sideGoalsProvider.notifier).replaceAll(mergedGoals);
+        }
+        if (localTotal > 0 ||
+            ref.read(aiChatProvider).isNotEmpty ||
+            ref.read(sideGoalsProvider).isNotEmpty) {
           await pushNow();
         }
       } else if (localTotal == 0) {
@@ -805,6 +891,11 @@ class CloudSyncController extends Notifier<SyncStatus> {
               snap.aiChatMessages,
             );
             await ref.read(aiChatProvider.notifier).replaceFromSync(mergedChat);
+            final mergedGoals = CloudSyncService.mergeSideGoals(
+              ref.read(sideGoalsProvider),
+              snap.sideGoals,
+            );
+            await ref.read(sideGoalsProvider.notifier).replaceAll(mergedGoals);
             await _applyUserMetaFromCloud(snap.userDoc);
             await pushNow();
             break;
@@ -821,6 +912,9 @@ class CloudSyncController extends Notifier<SyncStatus> {
             await ref
                 .read(aiChatProvider.notifier)
                 .replaceFromSync(snap.aiChatMessages);
+            await ref
+                .read(sideGoalsProvider.notifier)
+                .replaceAll(snap.sideGoals);
             await _applyUserMetaFromCloud(snap.userDoc);
             break;
           case CloudSyncResolution.useLocal:
@@ -887,6 +981,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
         specialDays: ref.read(scheduleProvider).specialDays,
         taskCompletions: ref.read(scheduleProvider).taskCompletions,
         aiChatMessages: ref.read(aiChatProvider),
+        sideGoals: ref.read(sideGoalsProvider),
       );
       state = SyncStatus.synced;
       await ref.read(userProfileProvider.notifier).markSyncedNow();
@@ -904,6 +999,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
       await AuthService.signOut();
       await ref.read(scheduleProvider.notifier).clearLocalForSignOut();
       await ref.read(aiChatProvider.notifier).clearLocalForSignOut();
+      await ref.read(sideGoalsProvider.notifier).replaceAll(const []);
       await ref.read(userProfileProvider.notifier).clearAccountOnSignOut();
       state = SyncStatus.guest;
     } finally {
@@ -918,6 +1014,7 @@ class CloudSyncController extends Notifier<SyncStatus> {
       await AuthService.deleteAccountAndCloudData();
       await ref.read(scheduleProvider.notifier).clearLocalForSignOut();
       await ref.read(aiChatProvider.notifier).clearLocalForSignOut();
+      await ref.read(sideGoalsProvider.notifier).replaceAll(const []);
       await ref.read(userProfileProvider.notifier).clearAccountOnSignOut();
       state = SyncStatus.guest;
     } finally {

@@ -369,6 +369,8 @@ class AppAnalyticsService {
         return isArabic ? 'إنجاز المهام' : 'Task Check-offs';
       case 'cloud_sync':
         return isArabic ? 'المزامنة السحابية' : 'Cloud Sync';
+      case 'side_goals':
+        return isArabic ? 'الأهداف والمهام المرنة' : 'Flexible Goals';
       default:
         return key;
     }

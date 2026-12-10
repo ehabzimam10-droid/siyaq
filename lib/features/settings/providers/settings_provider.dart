@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/models/prayer_config.dart';
+import '../../../core/models/worship_reminder.dart';
 import '../../../core/services/hijri_calendar_service.dart';
 
 class SiyaqSettings {
@@ -31,10 +32,15 @@ class SiyaqSettings {
   final List<int> reminderOffsetsMinutes; // Multi-reminders e.g. [5, 10, 7]
   final bool respectSleepQuietHours;
   final String notificationSoundMode; // 'default' | 'silent' | 'custom'
+  final String prayerSoundMode; // 'adhan_classic' | 'adhan_melodic' | 'same' | 'custom'
+  final String prayerAlertTimingMode; // 'actual' | 'configured' | 'both'
+  final List<WorshipReminder> extraWorshipReminders;
   final bool reducedEffectsMode; // Lightweight glass mode for older/weaker devices
   // Device-local only (never synced to cloud)
   final String? customSoundUri;
   final String? customSoundName;
+  final String? customPrayerSoundUri;
+  final String? customPrayerSoundName;
 
   SiyaqSettings({
     required this.geminiApiKey,
@@ -62,10 +68,16 @@ class SiyaqSettings {
     this.reminderOffsetsMinutes = const [10],
     this.respectSleepQuietHours = true,
     this.notificationSoundMode = 'default',
+    this.prayerSoundMode = 'adhan_classic',
+    this.prayerAlertTimingMode = 'actual',
+    List<WorshipReminder>? extraWorshipReminders,
     this.reducedEffectsMode = false,
     this.customSoundUri,
     this.customSoundName,
-  });
+    this.customPrayerSoundUri,
+    this.customPrayerSoundName,
+  }) : extraWorshipReminders =
+            extraWorshipReminders ?? WorshipReminder.defaultPresets();
 
   String get activeApiKey {
     if (apiKeys.containsKey(activeAiProvider) && apiKeys[activeAiProvider]!.isNotEmpty) {
@@ -136,10 +148,16 @@ class SiyaqSettings {
     List<int>? reminderOffsetsMinutes,
     bool? respectSleepQuietHours,
     String? notificationSoundMode,
+    String? prayerSoundMode,
+    String? prayerAlertTimingMode,
+    List<WorshipReminder>? extraWorshipReminders,
     bool? reducedEffectsMode,
     String? customSoundUri,
     String? customSoundName,
     bool clearCustomSound = false,
+    String? customPrayerSoundUri,
+    String? customPrayerSoundName,
+    bool clearCustomPrayerSound = false,
   }) {
     return SiyaqSettings(
       geminiApiKey: geminiApiKey ?? this.geminiApiKey,
@@ -176,11 +194,22 @@ class SiyaqSettings {
           respectSleepQuietHours ?? this.respectSleepQuietHours,
       notificationSoundMode:
           notificationSoundMode ?? this.notificationSoundMode,
+      prayerSoundMode: prayerSoundMode ?? this.prayerSoundMode,
+      prayerAlertTimingMode:
+          prayerAlertTimingMode ?? this.prayerAlertTimingMode,
+      extraWorshipReminders:
+          extraWorshipReminders ?? this.extraWorshipReminders,
       reducedEffectsMode: reducedEffectsMode ?? this.reducedEffectsMode,
       customSoundUri:
           clearCustomSound ? null : (customSoundUri ?? this.customSoundUri),
       customSoundName:
           clearCustomSound ? null : (customSoundName ?? this.customSoundName),
+      customPrayerSoundUri: clearCustomPrayerSound
+          ? null
+          : (customPrayerSoundUri ?? this.customPrayerSoundUri),
+      customPrayerSoundName: clearCustomPrayerSound
+          ? null
+          : (customPrayerSoundName ?? this.customPrayerSoundName),
     );
   }
 
@@ -217,6 +246,10 @@ class SiyaqSettings {
           .toList(),
       'respectSleepQuietHours': respectSleepQuietHours,
       'notificationSoundMode': notificationSoundMode,
+      'prayerSoundMode': prayerSoundMode,
+      'prayerAlertTimingMode': prayerAlertTimingMode,
+      'extraWorshipReminders':
+          extraWorshipReminders.take(15).map((e) => e.toJson()).toList(),
       'reducedEffectsMode': reducedEffectsMode,
     };
   }
@@ -248,9 +281,14 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
   static const String _reminderOffsetsKey = 'setting_reminder_offsets_minutes';
   static const String _respectSleepQuietKey = 'setting_respect_sleep_quiet';
   static const String _notifSoundModeKey = 'setting_notif_sound_mode';
+  static const String _prayerSoundModeKey = 'setting_prayer_sound_mode';
+  static const String _prayerAlertTimingKey = 'setting_prayer_alert_timing';
+  static const String _extraWorshipKey = 'setting_extra_worship_reminders_v1';
   static const String _reducedEffectsKey = 'setting_reduced_effects_mode';
   static const String _customSoundUriKey = 'setting_custom_sound_uri';
   static const String _customSoundNameKey = 'setting_custom_sound_name';
+  static const String _customPrayerSoundUriKey = 'setting_custom_prayer_sound_uri';
+  static const String _customPrayerSoundNameKey = 'setting_custom_prayer_sound_name';
 
   @override
   SiyaqSettings build() {
@@ -345,6 +383,21 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       } catch (_) {}
     }
 
+    List<WorshipReminder> loadedWorship = WorshipReminder.defaultPresets();
+    final rawWorship = prefs.getString(_extraWorshipKey);
+    if (rawWorship != null && rawWorship.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawWorship) as List<dynamic>;
+        final parsed = decoded
+            .whereType<Map>()
+            .map((e) => WorshipReminder.fromJson(Map<String, dynamic>.from(e)))
+            .where((w) => w.id.isNotEmpty && w.title.isNotEmpty)
+            .take(15)
+            .toList();
+        if (parsed.isNotEmpty) loadedWorship = parsed;
+      } catch (_) {}
+    }
+
     state = SiyaqSettings(
       geminiApiKey: geminiK,
       openaiApiKey: openaiK,
@@ -371,9 +424,15 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       reminderOffsetsMinutes: loadedOffsets,
       respectSleepQuietHours: prefs.getBool(_respectSleepQuietKey) ?? true,
       notificationSoundMode: prefs.getString(_notifSoundModeKey) ?? 'default',
+      prayerSoundMode: prefs.getString(_prayerSoundModeKey) ?? 'adhan_classic',
+      prayerAlertTimingMode:
+          prefs.getString(_prayerAlertTimingKey) ?? 'actual',
+      extraWorshipReminders: loadedWorship,
       reducedEffectsMode: prefs.getBool(_reducedEffectsKey) ?? false,
       customSoundUri: prefs.getString(_customSoundUriKey),
       customSoundName: prefs.getString(_customSoundNameKey),
+      customPrayerSoundUri: prefs.getString(_customPrayerSoundUriKey),
+      customPrayerSoundName: prefs.getString(_customPrayerSoundNameKey),
     );
   }
 
@@ -620,6 +679,81 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     }
   }
 
+  Future<void> setPrayerSoundMode(String mode) async {
+    const allowed = {'adhan_classic', 'adhan_melodic', 'same', 'custom'};
+    final normalized = allowed.contains(mode) ? mode : 'adhan_classic';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prayerSoundModeKey, normalized);
+    state = state.copyWith(prayerSoundMode: normalized);
+  }
+
+  Future<void> setCustomPrayerSound({
+    required String? uri,
+    required String? name,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (uri == null || uri.isEmpty) {
+      await prefs.remove(_customPrayerSoundUriKey);
+      await prefs.remove(_customPrayerSoundNameKey);
+      await prefs.setString(_prayerSoundModeKey, 'adhan_classic');
+      state = state.copyWith(
+        clearCustomPrayerSound: true,
+        prayerSoundMode: 'adhan_classic',
+      );
+    } else {
+      await prefs.setString(_customPrayerSoundUriKey, uri);
+      await prefs.setString(_customPrayerSoundNameKey, name ?? 'أذان مخصص');
+      await prefs.setString(_prayerSoundModeKey, 'custom');
+      state = state.copyWith(
+        customPrayerSoundUri: uri,
+        customPrayerSoundName: name ?? 'أذان مخصص',
+        prayerSoundMode: 'custom',
+      );
+    }
+  }
+
+  Future<void> setPrayerAlertTimingMode(String mode) async {
+    const allowed = {'actual', 'configured', 'both'};
+    final normalized = allowed.contains(mode) ? mode : 'actual';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prayerAlertTimingKey, normalized);
+    state = state.copyWith(prayerAlertTimingMode: normalized);
+  }
+
+  Future<void> setExtraWorshipReminders(List<WorshipReminder> list) async {
+    final capped = list.take(15).toList();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _extraWorshipKey,
+      jsonEncode(capped.map((e) => e.toJson()).toList()),
+    );
+    state = state.copyWith(extraWorshipReminders: capped);
+  }
+
+  Future<void> toggleWorshipReminder(String id, bool enabled) async {
+    final updated = state.extraWorshipReminders
+        .map((w) => w.id == id ? w.copyWith(enabled: enabled) : w)
+        .toList();
+    await setExtraWorshipReminders(updated);
+  }
+
+  Future<void> upsertWorshipReminder(WorshipReminder reminder) async {
+    final list = List<WorshipReminder>.from(state.extraWorshipReminders);
+    final idx = list.indexWhere((w) => w.id == reminder.id);
+    if (idx >= 0) {
+      list[idx] = reminder;
+    } else {
+      list.add(reminder);
+    }
+    await setExtraWorshipReminders(list);
+  }
+
+  Future<void> removeWorshipReminder(String id) async {
+    final updated =
+        state.extraWorshipReminders.where((w) => w.id != id).toList();
+    await setExtraWorshipReminders(updated);
+  }
+
   Future<void> applySyncedSettings(Map<String, dynamic> map) async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, PrayerConfig> nextConfigs = state.prayerConfigs;
@@ -752,6 +886,30 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
         ? rawSoundMode
         : state.notificationSoundMode;
 
+    final rawPrayerSound = map['prayerSoundMode'];
+    final nextPrayerSound = (rawPrayerSound is String &&
+            const {'adhan_classic', 'adhan_melodic', 'same', 'custom'}
+                .contains(rawPrayerSound))
+        ? rawPrayerSound
+        : state.prayerSoundMode;
+
+    final rawPrayerTiming = map['prayerAlertTimingMode'];
+    final nextPrayerTiming = (rawPrayerTiming is String &&
+            const {'actual', 'configured', 'both'}.contains(rawPrayerTiming))
+        ? rawPrayerTiming
+        : state.prayerAlertTimingMode;
+
+    List<WorshipReminder> nextWorship = state.extraWorshipReminders;
+    if (map['extraWorshipReminders'] is List) {
+      final parsed = (map['extraWorshipReminders'] as List)
+          .whereType<Map>()
+          .map((e) => WorshipReminder.fromJson(Map<String, dynamic>.from(e)))
+          .where((w) => w.id.isNotEmpty && w.title.isNotEmpty)
+          .take(15)
+          .toList();
+      if (parsed.isNotEmpty) nextWorship = parsed;
+    }
+
     await prefs.setBool(_notifEnabledKey, nextNotifEnabled);
     await prefs.setBool(_prayerNotifEnabledKey, nextPrayerNotif);
     await prefs.setBool(_taskStartNotifKey, nextTaskStartNotif);
@@ -760,6 +918,12 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.setString(_reminderOffsetsKey, jsonEncode(nextReminderOffsets));
     await prefs.setBool(_respectSleepQuietKey, nextRespectSleep);
     await prefs.setString(_notifSoundModeKey, nextSoundMode);
+    await prefs.setString(_prayerSoundModeKey, nextPrayerSound);
+    await prefs.setString(_prayerAlertTimingKey, nextPrayerTiming);
+    await prefs.setString(
+      _extraWorshipKey,
+      jsonEncode(nextWorship.map((e) => e.toJson()).toList()),
+    );
     await prefs.setBool(_reducedEffectsKey, nextReducedEffects);
 
     state = state.copyWith(
@@ -785,6 +949,9 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
       reminderOffsetsMinutes: nextReminderOffsets,
       respectSleepQuietHours: nextRespectSleep,
       notificationSoundMode: nextSoundMode,
+      prayerSoundMode: nextPrayerSound,
+      prayerAlertTimingMode: nextPrayerTiming,
+      extraWorshipReminders: nextWorship,
       reducedEffectsMode: nextReducedEffects,
     );
   }
@@ -815,9 +982,14 @@ class SettingsNotifier extends Notifier<SiyaqSettings> {
     await prefs.remove(_reminderOffsetsKey);
     await prefs.remove(_respectSleepQuietKey);
     await prefs.remove(_notifSoundModeKey);
+    await prefs.remove(_prayerSoundModeKey);
+    await prefs.remove(_prayerAlertTimingKey);
+    await prefs.remove(_extraWorshipKey);
     await prefs.remove(_reducedEffectsKey);
     await prefs.remove(_customSoundUriKey);
     await prefs.remove(_customSoundNameKey);
+    await prefs.remove(_customPrayerSoundUriKey);
+    await prefs.remove(_customPrayerSoundNameKey);
 
     final defaultConfigs = {
       'Fajr': PrayerConfig(prayerName: 'Fajr', minutesOffsetFromAdhan: 0, durationMinutes: 20),

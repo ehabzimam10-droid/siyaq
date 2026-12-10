@@ -21,6 +21,8 @@ class FeedbackReport {
   final String? themeMode;
   final String status; // 'new' | 'reviewed' | 'resolved' | 'closed'
   final String? adminReply;
+  final List<String> attachments; // Compressed base64 JPEG screenshots (max 3)
+  final String? videoUrl;
   final String createdAt;
   final String? updatedAt;
 
@@ -38,6 +40,8 @@ class FeedbackReport {
     this.themeMode,
     this.status = 'new',
     this.adminReply,
+    this.attachments = const [],
+    this.videoUrl,
     required this.createdAt,
     this.updatedAt,
   });
@@ -63,6 +67,14 @@ class FeedbackReport {
       themeMode: data['themeMode'] as String?,
       status: (data['status'] ?? 'new').toString(),
       adminReply: data['adminReply'] as String?,
+      attachments: (data['attachments'] is List)
+          ? (data['attachments'] as List)
+              .map((e) => e.toString())
+              .where((s) => s.isNotEmpty)
+              .take(3)
+              .toList()
+          : const [],
+      videoUrl: data['videoUrl'] as String?,
       createdAt: parseDate(data['createdAt']),
       updatedAt: data['updatedAt'] != null ? parseDate(data['updatedAt']) : null,
     );
@@ -108,6 +120,8 @@ class FeedbackService {
     String? displayName,
     String? locale,
     String? themeMode,
+    List<String> attachments = const [],
+    String? videoUrl,
   }) async {
     if (!FirebaseBootstrap.isReady) {
       throw StateError('Firebase is not initialized');
@@ -134,9 +148,17 @@ class FeedbackService {
         cleanTitle.length > 140 ? cleanTitle.substring(0, 140) : cleanTitle;
     final safeMsg =
         cleanMsg.length > 4000 ? cleanMsg.substring(0, 4000) : cleanMsg;
+    final safeAttachments = attachments
+        .where((s) => s.isNotEmpty && s.length <= 240000)
+        .take(3)
+        .toList();
+    final rawVideo = (videoUrl ?? '').trim();
+    final safeVideoUrl = rawVideo.isEmpty
+        ? null
+        : (rawVideo.length > 500 ? rawVideo.substring(0, 500) : rawVideo);
     final platform = currentPlatformLabel();
 
-    await FirebaseFirestore.instance.collection(_collection).doc(id).set({
+    final docPayload = <String, dynamic>{
       'type': type,
       'title': safeTitle,
       'message': safeMsg,
@@ -151,16 +173,31 @@ class FeedbackService {
       'adminReply': null,
       'createdAt': nowIso,
       'updatedAt': nowIso,
-    });
+    };
+    if (safeAttachments.isNotEmpty) {
+      docPayload['attachments'] = safeAttachments;
+    }
+    if (safeVideoUrl != null) {
+      docPayload['videoUrl'] = safeVideoUrl;
+    }
+
+    await FirebaseFirestore.instance.collection(_collection).doc(id).set(docPayload);
 
     // Silently forward to Google Workspace bridge (Gmail + Drive Feedback Log)
+    final bridgeMessage = [
+      safeMsg,
+      if (safeAttachments.isNotEmpty)
+        '\n[مرفقات: ${safeAttachments.length} صورة محفوظة في صندوق المطور داخل التطبيق]',
+      if (safeVideoUrl != null) '\n[رابط فيديو: $safeVideoUrl]',
+    ].join('');
+
     await _forwardToGoogleBridge({
       'id': id,
       'type': type,
       'title': safeTitle,
-      'message': safeMsg,
-      'contactEmail': validEmail,
-      'displayName': cleanName,
+      'message': bridgeMessage,
+      'contactEmail': validEmail ?? '',
+      'displayName': cleanName ?? 'مستخدم ميقاف',
       'appVersion': AppReleaseRegistry.currentVersion,
       'platform': platform,
       'createdAt': nowIso,

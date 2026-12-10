@@ -122,11 +122,60 @@ class NotificationService {
     return 'meeqaf_alerts_default_v1';
   }
 
+  /// Generates a dedicated Android channel ID for Prayer Adhan notifications
+  /// so Adhan audio plays exclusively for prayers without affecting normal tasks.
+  static String prayerChannelIdFor(SiyaqSettings settings) {
+    if (settings.prayerSoundMode == 'same') {
+      return channelIdFor(settings);
+    }
+    if (settings.prayerSoundMode == 'adhan_classic') {
+      return 'meeqaf_prayer_adhan_classic_v1';
+    }
+    if (settings.prayerSoundMode == 'adhan_melodic') {
+      return 'meeqaf_prayer_adhan_melodic_v1';
+    }
+    if (settings.prayerSoundMode == 'custom' &&
+        settings.customPrayerSoundUri != null &&
+        settings.customPrayerSoundUri!.isNotEmpty) {
+      final hash = settings.customPrayerSoundUri!.hashCode.abs() % 99999;
+      return 'meeqaf_prayer_custom_$hash';
+    }
+    return 'meeqaf_prayer_adhan_classic_v1';
+  }
+
   static AndroidNotificationDetails _androidDetails({
     required SiyaqSettings settings,
     required bool isArabic,
+    bool isPrayerAdhan = false,
     List<AndroidNotificationAction>? actions,
   }) {
+    if (isPrayerAdhan && settings.prayerSoundMode != 'same') {
+      AndroidNotificationSound? prayerSound;
+      if (settings.prayerSoundMode == 'adhan_classic') {
+        prayerSound = const RawResourceAndroidNotificationSound('adhan_classic');
+      } else if (settings.prayerSoundMode == 'adhan_melodic') {
+        prayerSound = const RawResourceAndroidNotificationSound('adhan_melodic');
+      } else if (settings.prayerSoundMode == 'custom' &&
+          settings.customPrayerSoundUri != null &&
+          settings.customPrayerSoundUri!.isNotEmpty) {
+        prayerSound =
+            UriAndroidNotificationSound(settings.customPrayerSoundUri!);
+      }
+      return AndroidNotificationDetails(
+        prayerChannelIdFor(settings),
+        isArabic ? 'أذان ومواقيت الصلاة' : 'Prayer Adhan Alerts',
+        channelDescription: isArabic
+            ? 'تنبيهات الأذان وأوقات الصلوات الخمس'
+            : 'Adhan and daily prayer time alerts',
+        importance: Importance.max,
+        priority: Priority.max,
+        playSound: true,
+        sound: prayerSound,
+        enableVibration: true,
+        actions: actions,
+      );
+    }
+
     final isSilent = settings.notificationSoundMode == 'silent';
     final isCustom = settings.notificationSoundMode == 'custom' &&
         settings.customSoundUri != null &&
@@ -268,6 +317,7 @@ class NotificationService {
       required DateTime when,
       required String title,
       required String body,
+      bool isPrayerAdhan = false,
       String? payload,
       List<AndroidNotificationAction>? actions,
     }) async {
@@ -279,6 +329,7 @@ class NotificationService {
           android: _androidDetails(
             settings: settings,
             isArabic: isAr,
+            isPrayerAdhan: isPrayerAdhan,
             actions: actions,
           ),
           iOS: const DarwinNotificationDetails(),
@@ -308,6 +359,7 @@ class NotificationService {
       DateTime when,
       String title,
       String body,
+      bool isPrayerAdhan,
       String? payload,
       List<AndroidNotificationAction>? actions,
     })>[];
@@ -316,6 +368,7 @@ class NotificationService {
       required DateTime when,
       required String title,
       required String body,
+      bool isPrayerAdhan = false,
       String? payload,
       List<AndroidNotificationAction>? actions,
     }) {
@@ -324,6 +377,7 @@ class NotificationService {
         when: when,
         title: title,
         body: body,
+        isPrayerAdhan: isPrayerAdhan,
         payload: payload,
         actions: actions,
       ));
@@ -332,8 +386,9 @@ class NotificationService {
     for (final (dayDate, prayers, tasks) in dayEntries) {
       final dateKey = SpecialDayProfile.dateKey(dayDate);
 
-      // 1. Prayer time reminders (multi-offset + exact Adhan time)
+      // 1. Prayer time reminders (actual / configured / both + Adhan sound channel)
       if (settings.prayerNotificationsEnabled && prayers != null) {
+        final timingMode = settings.prayerAlertTimingMode;
         final slots = [
           ('الفجر', 'Fajr', prayers.fajr),
           ('الظهر', 'Dhuhr', prayers.dhuhr),
@@ -341,31 +396,80 @@ class NotificationService {
           ('المغرب', 'Maghrib', prayers.maghrib),
           ('العشاء', 'Isha', prayers.isha),
         ];
-        for (final (arName, enName, time) in slots) {
+        for (final (arName, enName, actualTime) in slots) {
           final pName = isAr ? arName : enName;
-          final timeStr = DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(time);
+          final cfg = settings.prayerConfigs[enName] ??
+              settings.prayerConfigs[enName.toLowerCase()];
+          final offsetMin = cfg?.minutesOffsetFromAdhan ?? 0;
+          final configuredTime = actualTime.add(Duration(minutes: offsetMin));
+
+          final primaryTime =
+              timingMode == 'configured' ? configuredTime : actualTime;
+          final primaryStr =
+              DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(primaryTime);
 
           for (final mins in offsets) {
-            final preTime = time.subtract(Duration(minutes: mins));
+            final preTime = primaryTime.subtract(Duration(minutes: mins));
             enqueue(
               when: preTime,
               title: isAr
                   ? '🕌 اقتربت صلاة $pName'
                   : '🕌 $pName prayer approaching',
               body: isAr
-                  ? 'باقي $mins دقيقة على الأذان ($timeStr)'
-                  : '$mins min until Adhan ($timeStr)',
+                  ? 'باقي $mins دقيقة على موعد الصلاة ($primaryStr)'
+                  : '$mins min until prayer ($primaryStr)',
             );
           }
 
-          enqueue(
-            when: time,
-            title: isAr ? '🕌 حان وقت صلاة $pName' : '🕌 Time for $pName prayer',
-            body: isAr
-                ? 'أذان $pName الآن ($timeStr) — تقبّل الله طاعتك'
-                : '$pName Adhan is now ($timeStr)',
-          );
+          if (timingMode == 'actual' || timingMode == 'both') {
+            final actualStr =
+                DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(actualTime);
+            enqueue(
+              when: actualTime,
+              isPrayerAdhan: true,
+              title: isAr ? '🕌 حان وقت صلاة $pName' : '🕌 Time for $pName prayer',
+              body: isAr
+                  ? 'أذان $pName الآن ($actualStr) — تقبّل الله طاعتك'
+                  : '$pName Adhan is now ($actualStr)',
+            );
+          }
+
+          if (timingMode == 'configured' ||
+              (timingMode == 'both' && offsetMin != 0)) {
+            final cfgStr =
+                DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(configuredTime);
+            enqueue(
+              when: configuredTime,
+              isPrayerAdhan: timingMode == 'configured',
+              title: isAr
+                  ? '🕌 موعد صلاة $pName المخصّص'
+                  : '🕌 Scheduled $pName Prayer',
+              body: isAr
+                  ? 'بداية وقت صلاة $pName المحدد ($cfgStr) — تقبّل الله طاعتك'
+                  : 'Your scheduled $pName prayer time ($cfgStr)',
+            );
+          }
         }
+      }
+
+      // 1b. Extra Worship Reminders (Witr, Qiyam al-Layl, Duha, Adhkar, custom)
+      for (final w in settings.extraWorshipReminders) {
+        if (!w.enabled) continue;
+        final wTime = DateTime(
+          dayDate.year,
+          dayDate.month,
+          dayDate.day,
+          w.hour,
+          w.minute,
+        );
+        final wStr = DateFormat('hh:mm a', isAr ? 'ar' : 'en').format(wTime);
+        enqueue(
+          when: wTime,
+          title: '🌙 ${w.title}',
+          body: isAr
+              ? 'تذكير عبادة: حان وقت ${w.title} ($wStr) — بارك الله في وقتك'
+              : 'Worship reminder: Time for ${w.title} ($wStr)',
+        );
       }
 
       // 2. User task pre-reminders (multi-offset), start, and interactive end confirmation
@@ -453,6 +557,7 @@ class NotificationService {
         when: item.when,
         title: item.title,
         body: item.body,
+        isPrayerAdhan: item.isPrayerAdhan,
         payload: item.payload,
         actions: item.actions,
       );

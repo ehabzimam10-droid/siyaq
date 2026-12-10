@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 
@@ -7,7 +6,14 @@ import '../theme/colors.dart';
 /// or lower-powered devices (disables continuous background animation and
 /// heavy multi-layer BackdropFilter blur passes while preserving the frosted look).
 class PerformanceModeScope {
-  static bool reducedEffects = false;
+  static final ValueNotifier<bool> notifier = ValueNotifier<bool>(false);
+
+  static bool get reducedEffects => notifier.value;
+  static set reducedEffects(bool value) {
+    if (notifier.value != value) {
+      notifier.value = value;
+    }
+  }
 }
 
 class FluidBackground extends StatefulWidget {
@@ -30,9 +36,6 @@ class _FluidBackgroundState extends State<FluidBackground>
 
   bool get _shouldAnimate {
     if (PerformanceModeScope.reducedEffects) return false;
-    // Web browsers (especially older iPads / mobile Safari) drop frames when
-    // repainting full-screen radial gradients at 60fps behind glass layers.
-    if (kIsWeb) return false;
     final isTest =
         WidgetsBinding.instance.runtimeType.toString().contains('Test');
     return !isTest;
@@ -45,26 +48,34 @@ class _FluidBackgroundState extends State<FluidBackground>
       vsync: this,
       duration: const Duration(seconds: 24),
     );
-    if (_shouldAnimate) {
+    PerformanceModeScope.notifier.addListener(_onPerformanceModeChanged);
+    _syncAnimationState();
+  }
+
+  void _syncAnimationState() {
+    if (_shouldAnimate && !_controller.isAnimating) {
       _controller.repeat(reverse: true);
-    } else {
+    } else if (!_shouldAnimate) {
+      if (_controller.isAnimating) _controller.stop();
       _controller.value = 0.28;
     }
+  }
+
+  void _onPerformanceModeChanged() {
+    if (!mounted) return;
+    _syncAnimationState();
+    setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant FluidBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_shouldAnimate && !_controller.isAnimating) {
-      _controller.repeat(reverse: true);
-    } else if (!_shouldAnimate && _controller.isAnimating) {
-      _controller.stop();
-      _controller.value = 0.28;
-    }
+    _syncAnimationState();
   }
 
   @override
   void dispose() {
+    PerformanceModeScope.notifier.removeListener(_onPerformanceModeChanged);
     _controller.dispose();
     super.dispose();
   }
